@@ -1,4 +1,4 @@
-# adminSys v0.1.1
+# adminSys v0.1.2
 
 *Created: 2026-11-27*
 
@@ -38,27 +38,50 @@ server (`ssh you@<server-ip>`).
 
 ## 3. Use adminSys on the server
 
-A fresh server has no `git`, so install it first. The `sudo` is needed for this step only.
+adminSys is a **private** repository: the server needs an ssh key that GitHub accepts before
+it can clone it. The bootstrap is git-native: `git`, then `pixi`, then
+[sshKeyGen](https://github.com/flipoyo/sshKeyGen) (public) makes that key, then adminSys.
 
 ```bash
-# 3.1  git (fresh servers do not have it)
-sudo dnf install -y git              # rhel: AlmaLinux, Rocky, RHEL, Fedora
-sudo apt install -y git              # debian: Debian, Ubuntu   (run apt update first if it fails)
+# 3.1  git and curl (fresh servers do not have them). sudo is needed for this step only.
+sudo dnf install -y git curl         # rhel: AlmaLinux, Rocky, RHEL, Fedora
+sudo apt install -y git curl         # debian: Debian, Ubuntu   (run apt update first if it fails)
 
-# 3.2  get adminSys, and ENTER the directory: all commands below run from inside it
-git clone https://github.com/flipoyo/adminSys.git
-cd adminSys
+# 3.2  pixi, for your user (no sudo), then reload the shell so `pixi` is found
+curl -fsSL https://pixi.sh/install.sh | bash
+source ~/.bashrc
+pixi --version
 
-# 3.3  check what the machine is
+# 3.3  a read-only deploy key for adminSys, made by sshKeyGen (0.4.2 or later)
+git clone https://github.com/flipoyo/sshKeyGen.git ~/sshKeyGen
+cd ~/sshKeyGen
+pixi run genkey --email you@example.org --git-provider github --deploy-key flipoyo/adminSys --host <server-name>
+```
+
+genkey writes the key and a `Host github-adminsys` alias in `~/.ssh/config`, then prints the
+public key and the page where it goes: adminSys → Settings → Deploy keys, **read-only**.
+Never in your account keys: a key stored on a server must open this one repository, not all
+of yours ([05](docs/05-git-access-from-a-server.md) explains why, and how to fix a server
+that already has an account key). Then check: `ssh -T git@github-adminsys` must greet
+`flipoyo/adminSys`.
+
+```bash
+# 3.4  get adminSys over ssh, and ENTER the directory: all commands below run from inside it
+git clone git@github-adminsys:flipoyo/adminSys.git ~/adminSys   # the alias, not github.com
+cd ~/adminSys
+
+# 3.5  check what the machine is
 bin/sys detect                       # which os/ layer applies to this machine
 ```
 
 `bin/sys detect` must print a `family` line (`rhel` or `debian`). If it says
 `No such file or directory`, you are not inside `adminSys/`: the `clone` failed (read its
-error) or the `cd` did not run. Run `pwd` and `ls bin/`.
+error: `Permission denied (publickey)` means the deploy key is not registered, or the URL
+uses `github.com` instead of the alias) or the
+`cd` did not run. Run `pwd` and `ls bin/`.
 
 ```bash
-# 3.4  set the machine up (run in this order)
+# 3.6  set the machine up (run in this order)
 sudo bin/sys base                    # base tooling, firewall, fail2ban, automatic security updates
 sudo bin/sys base --with build       # optional: + gcc, gfortran, flex, bison, make
 sudo bin/sys update --all            # the equivalent of apt update && apt upgrade, on any family
@@ -70,9 +93,9 @@ bin/sys crypt-init                   # git-crypt for secrets/ (optional)
 `ssh-harden` locks out anyone without a key: keep your session open and test a second login
 before closing it ([02, section 5](docs/02-accounts-and-access.md)).
 
-`bin/sys` is plain bash and needs nothing installed beyond `git` to fetch it: it is what
-installs the rest, pixi included. Once pixi is there, `pixi install` gives you the same admin
-shell everywhere (git, git-crypt, gnupg, openssh, shellcheck) and `pixi run sys <command>`
+`bin/sys` is plain bash: it needs nothing but `git` to fetch it. pixi from 3.2 is in your
+home only; `sudo bin/sys pixi` installs it in `/usr/local/bin` for every user. In
+`~/adminSys`, `pixi install` gives you the same admin shell everywhere (git, git-crypt, gnupg, openssh, shellcheck) and `pixi run sys <command>`
 does the same as `bin/sys <command>`. Commands that change the machine (`base`, `update`,
 `ssh-harden`) need root: run them as `sudo bin/sys ...`.
 
@@ -97,6 +120,7 @@ Adding a family (SUSE, Arch…) means writing one `os/<family>/os.sh` and one
 | [docs/02-accounts-and-access.md](docs/02-accounts-and-access.md) | first level of the install: declare admins and users, keys, sudo, groups and ACLs, quotas, departures, audit, locked-out recovery |
 | [docs/03-ssh-authorized-keys.md](docs/03-ssh-authorized-keys.md) | declaring a public key for a user |
 | [docs/04-secrets-git-crypt.md](docs/04-secrets-git-crypt.md) | keeping private details in a public repository |
+| [docs/05-git-access-from-a-server.md](docs/05-git-access-from-a-server.md) | how a server reads a private repository (deploy key), and moving a server key out of your account |
 
 ## 6. Status
 
@@ -104,7 +128,7 @@ Adding a family (SUSE, Arch…) means writing one `os/<family>/os.sh` and one
 |---|---|
 | `os/rhel` | written for AlmaLinux 10, from a real server install |
 | `os/debian` | **untested**: same interface, written as the counterpart |
-| `pixi.toml` | no `pixi.lock` yet: run `pixi install` once and commit it |
+| `pixi.toml` | `pixi.lock` committed |
 
 ## Authorship
 

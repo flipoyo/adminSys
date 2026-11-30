@@ -3,6 +3,15 @@
 Versions follow [Semantic Versioning](https://semver.org). The version is written in
 `pixi.toml` and `lib/common.sh`.
 
+## 0.1.2
+
+- adminSys is now a private repository. README bootstrap: `git` and `curl`, then pixi for
+  the user, then [sshKeyGen](https://github.com/flipoyo/sshKeyGen) makes the GitHub key
+  (`--deploy-key flipoyo/adminSys`, sshKeyGen 0.4.2: a read-only deploy key with its own
+  `github-adminsys` alias), then `git clone` through that alias.
+- New [docs/05](docs/05-git-access-from-a-server.md): account key or deploy key on a server,
+  how to check which one a server uses, and the protocol to replace an account key.
+
 ## 0.1.1
 
 - README: the order is now install the OS ([01](docs/01-os-and-partitioning.md)), create the
