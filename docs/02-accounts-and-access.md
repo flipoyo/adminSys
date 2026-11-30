@@ -23,8 +23,8 @@ Order of work: **1** model → **2** first admin → **3** other users → **4**
 | Role | Group | Rights |
 |---|---|---|
 | Admin | admin group (`wheel` / `sudo`) | sudo, everything |
-| Team A | `devs` | shared folder `/data/shared` |
-| Team B | `ops` | `/data/shared` + `/var/ops` (see 6) |
+| Team A | `dev` | shared folder `/data/shared` |
+| Team B | `opx` | `/data/shared` + `/var/opx` (see 6) |
 | Everyone | own login | own `/home/<login>` |
 
 Linux has **no nested groups**: if team B must do all that team A does, give *both* groups
@@ -95,8 +95,8 @@ account can then repair the other.
 ```bash
 sudo useradd -m -s /bin/bash alice                 # regular user
 sudo useradd -m -s /bin/bash -G <admin-group> bob  # admin: sudo rights
-sudo groupadd devs; sudo groupadd ops              # once, if the groups do not exist yet
-sudo usermod -aG devs alice                        # team membership: ALWAYS -a
+sudo groupadd dev; sudo groupadd opx              # once, if the groups do not exist yet
+sudo usermod -aG dev alice                        # team membership: ALWAYS -a
 sudo passwd alice                                  # temporary password
 sudo passwd -e alice                               # must change it at first login
 id alice                                           # check the groups
@@ -182,17 +182,17 @@ the admin group has no sudoers rule (`sudo visudo`, line `%<admin-group> ALL=(AL
 
 ```bash
 sudo mkdir -p /data/shared
-sudo chgrp -R devs /data/shared
+sudo chgrp -R dev /data/shared
 sudo chmod 2770 /data/shared                                      # 2 = new files inherit the group
-sudo setfacl -R    -m g:ops:rwX /data/shared                      # existing files
-sudo setfacl -R -d -m g:devs:rwX -m g:ops:rwX /data/shared        # future files
+sudo setfacl -R    -m g:opx:rwX /data/shared                      # existing files
+sudo setfacl -R -d -m g:dev:rwX -m g:opx:rwX /data/shared        # future files
 getfacl /data/shared
 sudo -u alice bash -c 'touch /data/shared/t && rm /data/shared/t' && echo "alice can write"
 ```
 
 With a default ACL the **umask is ignored**, so group members can write each other's files
 without any umask setting. Never open all of `/var` to a group (system files, private data
-of services): create `/var/ops` the same way. `setfacl` comes from the `acl` package
+of services): create `/var/opx` the same way. `setfacl` comes from the `acl` package
 (`sys base` installs it).
 
 ## 7. Disk quotas (XFS, on `/home`)

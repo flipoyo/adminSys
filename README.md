@@ -1,4 +1,4 @@
-# adminSys v0.1.0
+# adminSys v0.1.1
 
 *Created: 2026-11-27*
 
@@ -16,26 +16,67 @@ flowchart LR
     S["secrets/<br/>git-crypt"] -.-> U
 ```
 
-## 1. Use it
+## 1. Install the system
+
+Before any script: a machine with a sensible OS and disk layout.
+Read [docs/01-os-and-partitioning.md](docs/01-os-and-partitioning.md) (choose the
+distribution, partition the disks, avoid the provider installer's pitfalls), then install.
+
+## 2. Create the accounts and the access
+
+Still before any script: **who may log in, and how.** Read
+[docs/02-accounts-and-access.md](docs/02-accounts-and-access.md). In short:
+
+1. Log in once with the account the provider gave you.
+2. Create your own admin account (member of `wheel` on rhel, `sudo` on debian) and give it an
+   ssh key.
+3. Create one account per person, each with their own key.
+4. Only then, protect the access (`bin/sys ssh-harden`, step 3.4 below).
+
+From here on, work as **your admin account, not root**, and run the commands below on the
+server (`ssh you@<server-ip>`).
+
+## 3. Use adminSys on the server
+
+A fresh server has no `git`, so install it first. The `sudo` is needed for this step only.
 
 ```bash
-git clone https://github.com/<you>/adminSys.git && cd adminSys
+# 3.1  git (fresh servers do not have it)
+sudo dnf install -y git              # rhel: AlmaLinux, Rocky, RHEL, Fedora
+sudo apt install -y git              # debian: Debian, Ubuntu   (run apt update first if it fails)
+
+# 3.2  get adminSys, and ENTER the directory: all commands below run from inside it
+git clone https://github.com/flipoyo/adminSys.git
+cd adminSys
+
+# 3.3  check what the machine is
 bin/sys detect                       # which os/ layer applies to this machine
-sudo bin/sys base                    # base tooling, firewall, fail2ban, automatic security updates
-sudo bin/sys base --with build       # + gcc, gfortran, flex, bison, make
-sudo bin/sys update --all            # the equivalent of apt update && apt upgrade, on any family
-bin/sys ssh-agent                    # one ssh-agent per user (passphrase asked once)
-sudo bin/sys ssh-harden              # key-only SSH, no root login (once every user has a key)
-bin/sys crypt-init                   # git-crypt for secrets/
 ```
 
-`bin/sys` is plain bash and needs nothing installed: it is what installs the rest, pixi
-included. Once pixi is there, `pixi install` gives you the same admin shell everywhere
-(git, git-crypt, gnupg, openssh, shellcheck) and `pixi run sys <command>` does the same as
-`bin/sys <command>`. Commands that change the machine (`base`, `update`, `ssh-harden`)
-need root: run them as `sudo bin/sys …`.
+`bin/sys detect` must print a `family` line (`rhel` or `debian`). If it says
+`No such file or directory`, you are not inside `adminSys/`: the `clone` failed (read its
+error) or the `cd` did not run. Run `pwd` and `ls bin/`.
 
-## 2. What is portable and what is not
+```bash
+# 3.4  set the machine up (run in this order)
+sudo bin/sys base                    # base tooling, firewall, fail2ban, automatic security updates
+sudo bin/sys base --with build       # optional: + gcc, gfortran, flex, bison, make
+sudo bin/sys update --all            # the equivalent of apt update && apt upgrade, on any family
+bin/sys ssh-agent                    # one ssh-agent per user (passphrase asked once)
+sudo bin/sys ssh-harden              # key-only SSH, no root login: ONLY once every user has a key
+bin/sys crypt-init                   # git-crypt for secrets/ (optional)
+```
+
+`ssh-harden` locks out anyone without a key: keep your session open and test a second login
+before closing it ([02, section 5](docs/02-accounts-and-access.md)).
+
+`bin/sys` is plain bash and needs nothing installed beyond `git` to fetch it: it is what
+installs the rest, pixi included. Once pixi is there, `pixi install` gives you the same admin
+shell everywhere (git, git-crypt, gnupg, openssh, shellcheck) and `pixi run sys <command>`
+does the same as `bin/sys <command>`. Commands that change the machine (`base`, `update`,
+`ssh-harden`) need root: run them as `sudo bin/sys ...`.
+
+## 4. What is portable and what is not
 
 See [CLASSIFICATION.md](CLASSIFICATION.md). In short:
 
@@ -48,7 +89,7 @@ See [CLASSIFICATION.md](CLASSIFICATION.md). In short:
 Adding a family (SUSE, Arch…) means writing one `os/<family>/os.sh` and one
 `packages.ini`; no other file changes.
 
-## 3. Documentation
+## 5. Documentation
 
 | File | Content |
 |---|---|
@@ -57,7 +98,7 @@ Adding a family (SUSE, Arch…) means writing one `os/<family>/os.sh` and one
 | [docs/03-ssh-authorized-keys.md](docs/03-ssh-authorized-keys.md) | declaring a public key for a user |
 | [docs/04-secrets-git-crypt.md](docs/04-secrets-git-crypt.md) | keeping private details in a public repository |
 
-## 4. Status
+## 6. Status
 
 | Layer | State |
 |---|---|

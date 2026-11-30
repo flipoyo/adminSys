@@ -3,6 +3,13 @@
 Versions follow [Semantic Versioning](https://semver.org). The version is written in
 `pixi.toml` and `lib/common.sh`.
 
+## 0.1.1
+
+- README: the order is now install the OS ([01](docs/01-os-and-partitioning.md)), create the
+  accounts and access ([02](docs/02-accounts-and-access.md)), then use `bin/sys`. A fresh
+  server has no `git`: install it first, clone the real URL, and `cd adminSys` before
+  running `bin/sys`; what to check when `bin/sys: No such file or directory`.
+
 ## 0.1.0
 
 First release, extracted from the administration notes and scripts of an AlmaLinux 10 server.
