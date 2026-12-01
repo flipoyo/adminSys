@@ -1,6 +1,6 @@
 [workspace]
 name = "adminsys"
-version = "0.1.2"
+version = "0.1.3"
 license = "Apache-2.0"
 license-file = "LICENSE"
 description = "Administration of Linux-like systems: portable tooling, with the system-dependent part isolated in os/"
@@ -23,6 +23,8 @@ shellcheck = "*"       # lint the scripts of this repository
 #   pixi run sys ssh-agent
 # Root commands need the system layer and root rights; call the script directly:
 #   sudo bin/sys base | update | ssh-harden
+
+
 [tasks]
 sys = "bash bin/sys"
 detect = "bash bin/sys detect"
@@ -30,3 +32,25 @@ ssh-agent = "bash bin/sys ssh-agent"
 crypt-init = "bash bin/sys crypt-init"
 check-public = "bash bin/sys check-public"
 lint = "bash common/check-syntax.sh"
+
+# ComplexGitSync on the HydrologicalTwin line (HT-BETA), as cawaqs pins it: the
+# installation mode of a server joining the HydrologicalTwin infrastructure. From an
+# external VS Code, `pixi run cgitsync bootstrap ...` builds an adminSys
+# Operating Space that holds the sshKeyGen repository, and the system is installed
+# from there. A separate environment, so the server bootstrap (default: git, openssh,
+# no python) is unchanged. pixi.lock pins the commit; `pixi update -e cgs
+# complexgitsync` moves it to the tip of HT-BETA.
+[feature.cgs.dependencies]
+python = ">=3.11,<3.14"  # ComplexGitSync needs 3.11
+git = "*"
+
+[feature.cgs.pypi-dependencies]
+complexgitsync = { git = "https://github.com/flipoyo/ComplexGitSync.git", branch = "HT-BETA" }
+
+# A task, not only the package's entry point: the task exists in the cgs environment
+# alone, so plain `pixi run cgitsync <command>` selects it, without `-e cgs`.
+[feature.cgs.tasks]
+cgitsync = "cgitsync"
+
+[environments]
+cgs = ["cgs"]

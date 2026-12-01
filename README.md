@@ -1,4 +1,4 @@
-# adminSys v0.1.2
+# adminSys v0.1.3
 
 *Created: 2026-11-27*
 
@@ -99,6 +99,13 @@ home only; `sudo bin/sys pixi` installs it in `/usr/local/bin` for every user. I
 does the same as `bin/sys <command>`. Commands that change the machine (`base`, `update`,
 `ssh-harden`) need root: run them as `sudo bin/sys ...`.
 
+### A server of the HydrologicalTwin infrastructure
+
+Such a server is not installed from a plain `~/adminSys` clone but from an **Operating
+Space** that ComplexGitSync builds from [.config/as.cgs](.config/as.cgs) (adminSys with
+sshKeyGen nested), worked on from an external VS Code. Follow
+[TUTOS/Config-server-Infra-DigitalTwin.md](TUTOS/Config-server-Infra-DigitalTwin.md).
+
 ## 4. What is portable and what is not
 
 See [CLASSIFICATION.md](CLASSIFICATION.md). In short:
@@ -121,6 +128,7 @@ Adding a family (SUSE, Arch…) means writing one `os/<family>/os.sh` and one
 | [docs/03-ssh-authorized-keys.md](docs/03-ssh-authorized-keys.md) | declaring a public key for a user |
 | [docs/04-secrets-git-crypt.md](docs/04-secrets-git-crypt.md) | keeping private details in a public repository |
 | [docs/05-git-access-from-a-server.md](docs/05-git-access-from-a-server.md) | how a server reads a private repository (deploy key), and moving a server key out of your account |
+| [TUTOS/Config-server-Infra-DigitalTwin.md](TUTOS/Config-server-Infra-DigitalTwin.md) | installing a HydrologicalTwin server: Operating Space from `.config/as.cgs`, external VS Code |
 
 ## 6. Status
 

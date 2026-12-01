@@ -14,4 +14,12 @@ id_rsa*
 *.tmp
 *.bak
 
+# github.com:flipoyo/sshKeyGen, nested by .config/as.cgs
 sshKeyGen/
+
+# ComplexGitSync's own state in an Operating Space (cgitsync bootstrap .config/as.cgs)
+.cgitsync/
+adminSys.lgr
+
+# no LLM
+.claude/

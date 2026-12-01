@@ -1,0 +1,25 @@
+# adminSys and sshKeyGen as one ComplexGitSync project: the Operating Space from which a
+# server is installed for the HydrologicalTwin infrastructure, driven from an external
+# VS Code.
+# Not a level file: cgitsync reads <project>-<xxx>.cgs as branch xxx, and this file has
+# no suffix.
+#
+# Layout:
+#   <root>/            adminSys (private): bin/sys, common/, os/, secrets/
+#   <root>/sshKeyGen/  sshKeyGen (public): makes the server's keys (pixi run genkey);
+#                      ignored by adminSys's .gitignore
+#
+# Protocols: adminSys is private, so ssh (the default) and a key that GitHub accepts.
+# sshKeyGen is public, so https: it clones before any key exists.
+#
+# Install, from a ComplexGitSync outside the project (adminSys's own pixi environment
+# brings one, on HT-BETA):
+#     pixi run cgitsync bootstrap .config/as.cgs <name>
+# then each command with --search-dir <CGSHOME>.
+
+project = { name = "adminSys", default_branch = "main" }
+
+repos = [
+    { repository = "github:flipoyo/adminSys", fallback_branch = "main" },
+    { repository = "github:flipoyo/sshKeyGen", relative_path = "sshKeyGen", access_protocol = "https", fallback_branch = "main" },
+]

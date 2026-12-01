@@ -3,6 +3,18 @@
 Versions follow [Semantic Versioning](https://semver.org). The version is written in
 `pixi.toml` and `lib/common.sh`.
 
+## 0.1.3
+
+- Installation mode for a server of the HydrologicalTwin infrastructure: an Operating Space
+  of adminSys made by ComplexGitSync, installed from an external VS Code (Remote-SSH).
+  New tutorial [TUTOS/Config-server-Infra-DigitalTwin.md](TUTOS/Config-server-Infra-DigitalTwin.md).
+- `pixi.toml`: a `cgs` environment with ComplexGitSync on its HT-BETA line (as cawaqs and
+  HTAS); `pixi run cgitsync <command>` selects it, the default environment keeps no python.
+- New [.config/as.cgs](.config/as.cgs): adminSys (ssh, private) with sshKeyGen nested in
+  `sshKeyGen/` (https, public).
+- `.gitignore`: ComplexGitSync's own state (`.cgitsync/`, `adminSys.lgr`), next to
+  `sshKeyGen/`.
+
 ## 0.1.2
 
 - adminSys is now a private repository. README bootstrap: `git` and `curl`, then pixi for
