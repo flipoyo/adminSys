@@ -3,6 +3,14 @@
 Versions follow [Semantic Versioning](https://semver.org). The version is written in
 `pixi.toml` and `lib/common.sh`.
 
+## 0.1.4
+
+- New [.config/as-dev-beta.cgs](.config/as-dev-beta.cgs): the development Operating Space of
+  adminSys on `HT-BETA`, with ComplexGitSync's agentic layout (as HTAS). The server install
+  stays [.config/as.cgs](.config/as.cgs), on `main`. sshKeyGen is developed in its own
+  Operating Space, not in this one.
+- `.gitignore`: the agentic mounts of that Operating Space.
+
 ## 0.1.3
 
 - Installation mode for a server of the HydrologicalTwin infrastructure: an Operating Space
