@@ -1,6 +1,6 @@
 [workspace]
 name = "adminsys"
-version = "0.1.4"
+version = "0.1.5"
 license = "Apache-2.0"
 license-file = "LICENSE"
 description = "Administration of Linux-like systems: portable tooling, with the system-dependent part isolated in os/"
@@ -32,6 +32,10 @@ ssh-agent = "bash bin/sys ssh-agent"
 crypt-init = "bash bin/sys crypt-init"
 check-public = "bash bin/sys check-public"
 lint = "bash common/check-syntax.sh"
+# The release script lives in the private .dev mount of the development Operating Space
+# (.config/as-dev-beta.cgs), so a plain clone cannot cut a release. cgitsync version bump
+# runs it: pixi run bump-version {major,minor,patch} [--dry-run].
+bump-version = "bash .agent/.local/.dev/scripts/bump_version.sh"
 
 # ComplexGitSync on the HydrologicalTwin line (HT-BETA), as cawaqs pins it: the
 # installation mode of a server joining the HydrologicalTwin infrastructure. From an

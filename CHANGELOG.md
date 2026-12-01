@@ -3,6 +3,15 @@
 Versions follow [Semantic Versioning](https://semver.org). The version is written in
 `pixi.toml` and `lib/common.sh`.
 
+## 0.1.5
+
+- The development Operating Space is set up: its agentic mounts are adapted to adminSys
+  (checklist `as-dev`, versioning, tickets, specs), and `CLAUDE.md`/`AGENT.md` at the root
+  point into them.
+- New task `pixi run bump-version {major,minor,patch}`: writes the version to `pixi.toml`,
+  `lib/common.sh` and the README title, all or none. It needs the development Operating
+  Space (the script is private).
+
 ## 0.1.4
 
 - New [.config/as-dev-beta.cgs](.config/as-dev-beta.cgs): the development Operating Space of
