@@ -4,7 +4,7 @@
 # never commit key material, whatever its name
 *.key
 *.pem
-*.glyph
+*.ukey
 id_ed25519*
 id_rsa*
 *.age
@@ -34,3 +34,4 @@ ComplexGitSync
 .agent/.local/.claude
 .agent/.local/.dev
 .agent/.local/.localSpec
+.genkey

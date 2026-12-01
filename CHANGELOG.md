@@ -3,6 +3,13 @@
 Versions follow [Semantic Versioning](https://semver.org). The version is written in
 `pixi.toml` and `lib/common.sh`.
 
+## 0.1.6
+
+- `.gitignore`: key material is now `*.ukey` (sshKeyGen's UniversalKey), instead of
+  `*.glyph`.
+- `.config/as-dev-beta.cgs`: the planned command line is `asys`, and sshKeyGen is mounted
+  read-only at `.genkey`, on `main`.
+
 ## 0.1.5
 
 - The development Operating Space is set up: its agentic mounts are adapted to adminSys

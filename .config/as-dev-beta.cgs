@@ -1,6 +1,6 @@
 # The development workspace (Operating Space) of adminSys on HT-BETA, with the agentic
 # layout of ComplexGitSync, as HTAS's .config/htas-dev-beta.cgs does it. Project adminSys,
-# command line `as` (pixi run as).
+# command line `asys` (planned: ticket AsPackage).
 # No level branch (opx, dev, usr): "as-dev-beta" is not a level file, since cgitsync reads
 # <project>-<xxx>.cgs as branch xxx only for a three-character xxx, and "beta" has four.
 # The server install (no agentic layer, on main) is .config/as.cgs, next to this file.
@@ -20,9 +20,10 @@
 # Branches (RootBareBranch): only the adminSys root takes the bare branch HT-BETA. Releases
 # go to main (adminSys-x.y.z), merged from HT-BETA by the owner.
 #
-# sshKeyGen is NOT a repository of this tree: it is developed in its own Operating Space
-# (sshKeyGen's .config/keygen-dev-beta.cgs). adminSys uses it as a tool (as.cgs nests it
-# for a server install), it does not develop it here.
+# sshKeyGen is mounted read-only at .genkey, on main (private/distant, nested_config
+# disabled): adminSys uses it as a tool, as as.cgs does for a server install. It is
+# developed in its own Operating Space (sshKeyGen's .config/keygen-dev-beta.cgs), never
+# from this one; branch create, checkout and push leave it alone.
 #
 # Private/local (private, writable): the branch is never typed, cgitsync derives it:
 #   .agent/.local      .dev, .localSpec, .claude   adminSys_HT-BETA
@@ -50,6 +51,9 @@ project = { name = "adminSys", default_branch = "HT-BETA" }
 repos = [
     # the product — private
     { repository = "github:flipoyo/adminSys", fallback_branch = "main" },
+
+    # the key tool — read-only, on main (developed in its own Operating Space)
+    { repository = "github:flipoyo/sshKeyGen", relative_path = ".genkey", default_branch = "main", fallback_branch = "main", nested_config = "disabled", private = true },
 
     # the tool — read-only, on HT-BETA
     { repository = "github:flipoyo/ComplexGitSync", default_branch = "HT-BETA", fallback_branch = "HT-BETA", nested_config = "disabled", private = true },
