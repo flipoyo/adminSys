@@ -1,6 +1,6 @@
 [workspace]
 name = "adminsys"
-version = "0.1.6"
+version = "0.1.7"
 license = "Apache-2.0"
 license-file = "LICENSE"
 description = "Administration of Linux-like systems: portable tooling, with the system-dependent part isolated in os/"
@@ -55,6 +55,10 @@ complexgitsync = { git = "https://github.com/flipoyo/ComplexGitSync.git", branch
 # alone, so plain `pixi run cgitsync <command>` selects it, without `-e cgs`.
 [feature.cgs.tasks]
 cgitsync = "cgitsync"
+# The owner commands an agent obeys here: `pixi run agentic --help` lists them, and
+# `pixi run agentic --check` fails when the list and the orders in CLAUDE.md differ.
+# The script is in the private .dev mount; it needs Python, hence this environment.
+agentic = "python .agent/.local/.dev/scripts/agentic.py"
 
 [environments]
 cgs = ["cgs"]

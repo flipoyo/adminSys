@@ -3,6 +3,12 @@
 Versions follow [Semantic Versioning](https://semver.org). The version is written in
 `pixi.toml` and `lib/common.sh`.
 
+## 0.1.7
+
+- New task `pixi run agentic {--help,--check}`: lists the owner commands an agent obeys
+  and fails when that list and the orders in `CLAUDE.md` differ. The script is private (the
+  development Operating Space) and runs in the `cgs` environment.
+
 ## 0.1.6
 
 - `.gitignore`: key material is now `*.ukey` (sshKeyGen's UniversalKey), instead of
