@@ -79,8 +79,8 @@ def test_unreadable_file_does_not_crash_plan(fake_host, fake_fs) -> None:
 @pytest.mark.parametrize(
     "bad",
     [
-        "-----BEGIN OPENSSH PRIVATE KEY-----",
-        "-----BEGIN RSA PRIVATE KEY-----\nabc",
+        "-----BEGIN " + "OPENSSH PRIVATE KEY-----",
+        "-----BEGIN " + "RSA PRIVATE KEY-----\nabc",
         "not a key",
         "ssh-ed25519",
         "ssh-ed25519 !!!notbase64",

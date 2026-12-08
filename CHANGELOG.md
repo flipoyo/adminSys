@@ -3,6 +3,44 @@
 Versions follow [Semantic Versioning](https://semver.org). The version is written in
 `pixi.toml`, `pyproject.toml` and `lib/common.sh`.
 
+## 0.3.0
+
+Second wave of the Python package `adminsys` (ticket `AsPackage`): the roles. **Everything
+here was tested on fake machines only.** No container engine exists on the development
+workstation, so nothing ran on a container or on a real server; Debian has only run on
+fakes; the root-owned `/opt/adminSys` path of `bin/sys` has never run as root.
+
+- New roles for `asys plan` and `asys apply`: `base` (the packages of the default groups of
+  `packages.ini`, pixi, the firewall with the ssh opening, time sync, the intrusion guard and
+  automatic security updates), `build` (the compilers), `ssh-harden` (key-only sshd and no
+  root login, under a lockout check that covers every login account, stricter than
+  `sys ssh-harden`), `gate` (the groups and directories of the GATE level, plus the TWIN
+  places) and `twin-host` (the TWIN places alone). `--role base` and the roles named in a
+  GATE file now work.
+- TWIN layout, for each `[[twin]]` of a GATE file, where `<account>` is the TWIN name:
+  a Unix account; its private data in `/var/twin/<account>` (the key `area` of the file is
+  now optional and means this private area; owner `<account>`, mode 0750); its public data,
+  input and output, in `/data/twin/<account>`, derived and never written in the file (owner
+  `<account>`, group `as-dev`, mode 2770, under `/data/twin` set to `root:as-dev` 2775); and
+  an empty `/home/<account>/.ukey`, mode 0700, the only place prepared for a UniversalKey.
+  Nothing is created in `/run` and nothing in a user's home. A private area at or below
+  `/data/twin` is refused.
+- **Not reproduced from `bin/sys`:** the system upgrade, the package index refresh, the extra
+  repositories (EPEL), the intrusion-guard jail file, skipping a missing package (the role
+  fails the apply on one), `ssh-harden --undo` and its confirmation question. **Parity with
+  `bin/sys base` is not proven on any family**, so no `bin/sys` command is retired; `sys plan`
+  and `sys apply` still only front `asys`.
+- The tests guard that only the two OS family files name a package manager, a firewall or a
+  service unit, and that no code reaches a key or a token. The parity test with `bin/sys base`
+  is a skeleton that skips: the container harness does not yet install the package inside
+  the container.
+- Correction: the 0.2.0 commit carried test fixtures that held whole private-key armor lines
+  (fake text, no real key), which `bin/sys check-public` refuses; the check had been run
+  before those files were tracked, so it did not see them. They are rebuilt from pieces in
+  0.3.0. Do not publish 0.2.0 alone.
+- `README.md` and `TUTOS/Install-a-GATE.md` describe the roles and the layout, and say what
+  is not verified.
+
 ## 0.2.0
 
 The Python package `adminsys` and its command line `asys` exist (ticket `AsPackage`, first of

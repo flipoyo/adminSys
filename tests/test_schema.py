@@ -57,7 +57,78 @@ def test_twin_errors():
     bad({**base, "twin": [{**t, "area": "dat/x"}]}, "twin[0].area")
     bad({**base, "twin": [{**t, "area": "/dat/../etc"}]}, "twin[0].area")
     bad({**base, "twin": [{**t, "account": "Bad Acc"}]}, "twin[0].account")
-    bad({**base, "twin": [{"cgs": "x", "account": "a"}]}, "twin[0].area")
+    bad({**base, "twin": [{"cgs": "x", "account": "a", "area": ""}]}, "twin[0].area")
+    bad({**base, "twin": [{"cgs": "x", "account": "a", "area": "/"}]}, "twin[0].area")
     bad({**base, "twin": [{**t, "k": 1}]}, "twin[0]")
     bad({**base, "twin": [t, {**t, "area": "/dat/y"}]}, "declared twice")
     bad({**base, "twin": [t, {**t, "account": "b"}]}, "declared twice")
+
+
+def _gate(*twins):
+    return {"gate": {"name": "g", "level": "ORX"}, "twin": list(twins)}
+
+
+def test_area_absent_defaults_to_private_root():
+    g = validate(_gate({"cgs": "x", "account": "exampletwin"}))
+    assert g.twins[0].area == "/var/twin/exampletwin"
+
+
+def test_area_present_is_kept():
+    g = validate(_gate({"cgs": "x", "account": "exampletwin", "area": "/srv/example-org/t"}))
+    assert g.twins[0].area == "/srv/example-org/t"
+
+
+def test_both_forms_in_one_file():
+    g = validate(
+        _gate(
+            {"cgs": "x", "account": "exampletwin"},
+            {"cgs": "y", "account": "othertwin", "area": "/srv/other"},
+        )
+    )
+    assert [t.area for t in g.twins] == ["/var/twin/exampletwin", "/srv/other"]
+
+
+def test_same_account_rejected_when_areas_defaulted():
+    bad(_gate({"cgs": "x", "account": "a"}, {"cgs": "y", "account": "a"}), "declared twice")
+
+
+def test_explicit_area_equal_to_other_derived_private_area():
+    bad(
+        _gate(
+            {"cgs": "x", "account": "exampletwin"},
+            {"cgs": "y", "account": "othertwin", "area": "/var/twin/exampletwin"},
+        ),
+        "twin.area",
+    )
+
+
+def test_explicit_area_colliding_with_derived_public_area():
+    bad(
+        _gate({"cgs": "x", "account": "exampletwin", "area": "/data/twin/exampletwin"}),
+        "twin[0].area",
+    )
+
+
+@pytest.mark.parametrize(
+    "area", ["/data/twin", "/data/twin/", "/data/twin/other", "/data/twin/htas/sub"]
+)
+def test_private_area_in_public_tree_rejected(area):
+    bad(_gate({"cgs": "x", "account": "exampletwin", "area": area}), "twin[0].area")
+    bad(_gate({"cgs": "x", "account": "exampletwin", "area": area}), repr(area))
+
+
+def test_public_collision_names_account():
+    bad(_gate({"cgs": "x", "account": "exampletwin", "area": "/data/twin/other/x"}), "'other'")
+    bad(
+        _gate(
+            {"cgs": "x", "account": "exampletwin"},
+            {"cgs": "y", "account": "othertwin", "area": "/data/twin/exampletwin"},
+        ),
+        "twin[1].area",
+    )
+
+
+@pytest.mark.parametrize("area", ["/data/twinx", "/data/other-twin/x", "/data/twinx/twin"])
+def test_sibling_of_public_tree_accepted(area):
+    g = validate(_gate({"cgs": "x", "account": "exampletwin", "area": area}))
+    assert g.twins[0].area == area

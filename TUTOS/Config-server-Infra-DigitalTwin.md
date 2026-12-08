@@ -165,16 +165,16 @@ sudo bin/sys ssh-harden              # ONLY once every user has a key; keep this
 check that it connects before you close the first one
 ([docs/02, section 5](../docs/02-accounts-and-access.md)).
 
-## Draft: declaring the server as a GATE
-
-> **DRAFT** (ticket `AsPackage`, lane L9), finished in wave B on the merged commands.
+## Declaring the server as a GATE
 
 Steps 1 to 9 install the server with `bin/sys`, which stays the bash bootstrap. A server
 that hosts TWINs is a **GATE**: it is also declared in a TOML file kept in a private
-repository of GATEs, planned and applied **on the GATE itself** with `bin/sys plan` and
-`sudo bin/sys apply` (the front of `asys`), from a root-owned `/opt/adminSys`; its TWINs are then installed by atCGS as
-each TWIN's account. The levels ORX, DEV and USR come from that TOML. All of it is in
-[Install-a-GATE.md](Install-a-GATE.md).
+repository of GATEs, planned with `bin/sys plan` and applied with `sudo bin/sys apply` **on the
+GATE itself** (the front of `asys`), from a root-owned `/opt/adminSys` rather than from this
+Operating Space; its TWINs are then installed by atCGS as each TWIN's account. The levels
+ORX, DEV and USR come from that TOML. All of it, and what to do when a step fails, is in
+[Install-a-GATE.md](Install-a-GATE.md). That path has not yet been run as root on a real
+server.
 
 ## Keeping the server up to date
 

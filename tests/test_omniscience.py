@@ -48,7 +48,7 @@ def test_missing_dir_and_hidden_and_symlink(tmp_path: Path) -> None:
 
 
 def test_private_material_in_pub_is_refused(tmp_path: Path) -> None:
-    (tmp_path / "x.pub").write_text("-----BEGIN OPENSSH PRIVATE KEY-----\nzzz\n")
+    (tmp_path / "x.pub").write_text("-----BEGIN " + "OPENSSH PRIVATE KEY-----\nzzz\n")
     with pytest.raises(SafetyRefusal):
         read_public_keys(tmp_path)
 

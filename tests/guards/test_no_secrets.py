@@ -3,6 +3,9 @@
 import pytest
 from guardlib import SRC, secret_violations
 
+# Built at runtime so no source line holds a literal private-key armor line.
+_ARMOR_OPEN = "-----BEGIN " + "OPENSSH PRIVATE KEY-----"
+
 
 def test_no_secret_access_in_package():
     assert secret_violations(SRC) == []
@@ -23,7 +26,7 @@ def test_empty_and_missing_tree_pass(tmp_path):
         'open("/root/.ssh/id_ed25519")\n',
         'p = "~/.ssh/id_rsa"\n',
         'k = Path("alice.ukey").read_bytes()\n',
-        'key = "-----BEGIN OPENSSH PRIVATE KEY-----"\n',
+        f'key = "{_ARMOR_OPEN}"\n',
         'tok = os.environ["GITHUB_TOKEN"]\n',
         "def read_private_key(): ...\n",
         "x = universal_key\n",
@@ -114,7 +117,7 @@ def test_refusal_messages_fail_elsewhere(tmp_path, rel):
     "body",
     [
         'open("/root/.ssh/id_ed25519")\n',
-        'K = "-----BEGIN OPENSSH PRIVATE KEY-----\\nabc\\n-----END OPENSSH PRIVATE KEY-----"\n',
+        f'K = "{_ARMOR_OPEN}\\nabc\\n-----END OPENSSH PRIVATE KEY-----"\n',
         "import sshkeygen\n",
         "from atcgs import gate\n",
         "tokens = []\n",
@@ -122,6 +125,41 @@ def test_refusal_messages_fail_elsewhere(tmp_path, rel):
 )
 def test_real_secrets_still_fail_in_the_refusing_files(tmp_path, rel, body):
     p = tmp_path / rel
+    p.parent.mkdir(parents=True)
+    p.write_text(body)
+    assert secret_violations(tmp_path) != []
+
+
+def test_ukey_directory_name_passes_in_twin_host_only(tmp_path):
+    p = tmp_path / "roles" / "twin_host.py"
+    p.parent.mkdir(parents=True)
+    p.write_text('HIDDEN_DIR = ".ukey"\n')
+    assert secret_violations(tmp_path) == []
+
+
+@pytest.mark.parametrize("rel", ["roles/gate.py", "resources/account.py", "bad.py"])
+def test_ukey_directory_name_fails_elsewhere(tmp_path, rel):
+    p = tmp_path / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text('HIDDEN_DIR = ".ukey"\n')
+    assert secret_violations(tmp_path) != []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        'K = "alice.ukey"\n',
+        'K = "/home/x/.ukey/key"\n',
+        'K = "/home/x/.ukey"\n',
+        'K = ".ukey "\n',
+        'K = ".ukey.bak"\n',
+        'K = f"/home/{u}/.ukey"\n',
+        'D = ".ukey"\nK = "alice.ukey"\n',
+        'D = ".ukey"\nopen(D)\nuk = 1\nukey = 2\n',
+    ],
+)
+def test_other_ukey_strings_fail_in_twin_host(tmp_path, body):
+    p = tmp_path / "roles" / "twin_host.py"
     p.parent.mkdir(parents=True)
     p.write_text(body)
     assert secret_violations(tmp_path) != []

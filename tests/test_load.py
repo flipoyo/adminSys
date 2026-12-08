@@ -15,6 +15,10 @@ roles = ["base", "ssh-harden", "gate"]
 cgs = "example:fake/Twin:fake.cgs"
 account = "faketwin"
 area = "/dat/twins/fake"
+
+[[twin]]
+cgs = "example:fake/Twin:other.cgs"
+account = "exampletwin"
 """
 
 
@@ -24,7 +28,8 @@ def test_load(tmp_path):
     g = load_gate(p)
     assert g.name == "fakegate1" and g.level.name == "ORX"
     assert g.roles == ("base", "ssh-harden", "gate")
-    assert g.twins[0].account == "faketwin"
+    assert g.twins[0].account == "faketwin" and g.twins[0].area == "/dat/twins/fake"
+    assert g.twins[1].area == "/var/twin/exampletwin"
 
 
 def test_missing_file(tmp_path):

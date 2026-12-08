@@ -1,4 +1,4 @@
-# adminSys v0.2.0
+# adminSys v0.3.0
 
 *Created: 2026-11-27*
 
@@ -102,15 +102,11 @@ does the same as `bin/sys <command>`. Commands that change the machine (`base`, 
 ### A server of the HydrologicalTwin infrastructure
 
 Such a server is not installed from a plain `~/adminSys` clone but from an **Operating
-Space** that ComplexGitSync builds from [.config/as.cgs](.config/as.cgs) (adminSys with
+Space** that ComplexGitSync builds from [.config/asys.cgs](.config/asys.cgs) (adminSys with
 sshKeyGen nested), worked on from an external VS Code. Follow
 [TUTOS/Config-server-Infra-DigitalTwin.md](TUTOS/Config-server-Infra-DigitalTwin.md).
 
-### asys, the declared install of a GATE (draft)
-
-> **Draft**, from ticket `AsPackage`. In 0.2.0 the package has the resources, `plan` and
-> `apply`, but not yet the roles `base`, `ssh-harden`, `gate` and `twin-host`: they arrive in
-> 0.3.0, and until then no declaration can name a role that exists. The text is finished then.
+### asys, the declared install of a GATE
 
 `asys` is the command line of the `adminsys` Python package. Where `bin/sys` runs actions,
 `asys` compares the machine with a declaration, a TOML file per GATE kept in a private
@@ -118,11 +114,19 @@ repository of GATEs, and shows the shell command of every change before running 
 
 ```bash
 bin/sys plan gate-example.toml           # what would change; changes nothing, needs no root
-sudo bin/sys apply gate-example.toml     # the same list, then runs it; run twice, 0 change
+sudo bin/sys apply gate-example.toml     # the same list, then runs it
 ```
 
-`bin/sys` is the front of `asys` (as root it runs only the root-owned
-`/opt/adminSys` install) and stays the bash bootstrap; both run on the GATE itself. The steps are in [TUTOS/Install-a-GATE.md](TUTOS/Install-a-GATE.md).
+`bin/sys` is the front of `asys` (as root it runs only the root-owned `/opt/adminSys`
+install) and stays the bash bootstrap; both run on the GATE itself. The declaration, the steps
+and what to do when one fails are in [TUTOS/Install-a-GATE.md](TUTOS/Install-a-GATE.md).
+The roles are `base`, `build`, `ssh-harden`, `gate` and `twin-host`. Status: they exist and are
+tested **on fake machines only**. No container engine was available, so nothing has run on a
+container or a real server, "run twice, nothing changes" is shown on fakes only, parity with
+`bin/sys base` is not proven on any family, Debian has only run on fakes, and the root-owned
+`/opt/adminSys` path has never run as root. The roles do not reproduce the system upgrade, the
+package index refresh, the extra repositories, the intrusion-guard jail file, skipping a missing
+package (a missing package fails the apply) or `--undo`. Try them on a spare machine first.
 
 ## 4. What is portable and what is not
 
@@ -146,8 +150,8 @@ Adding a family (SUSE, Arch…) means writing one `os/<family>/os.sh` and one
 | [docs/03-ssh-authorized-keys.md](docs/03-ssh-authorized-keys.md) | declaring a public key for a user |
 | [docs/04-secrets-git-crypt.md](docs/04-secrets-git-crypt.md) | keeping private details in a public repository |
 | [docs/05-git-access-from-a-server.md](docs/05-git-access-from-a-server.md) | how a server reads a private repository (deploy key), and moving a server key out of your account |
-| [TUTOS/Config-server-Infra-DigitalTwin.md](TUTOS/Config-server-Infra-DigitalTwin.md) | installing a HydrologicalTwin server: Operating Space from `.config/as.cgs`, external VS Code |
-| [TUTOS/Install-a-GATE.md](TUTOS/Install-a-GATE.md) | declaring a GATE in a TOML file and planning and applying it with `asys` (draft, finished in 0.3.0) |
+| [TUTOS/Config-server-Infra-DigitalTwin.md](TUTOS/Config-server-Infra-DigitalTwin.md) | installing a HydrologicalTwin server: Operating Space from `.config/asys.cgs`, external VS Code |
+| [TUTOS/Install-a-GATE.md](TUTOS/Install-a-GATE.md) | declaring a GATE in a TOML file and planning and applying it with `asys` |
 
 ## 6. Status
 

@@ -50,6 +50,14 @@ OS_NAME_RE = re.compile(
     re.IGNORECASE,
 )
 
+# The module path of resources/service.py is not a unit name (`x.service`).
+SERVICE_MODULE_RE = re.compile(r"(?<![\w-])(?:adminsys\.)?resources\.service(?![\w-])")
+
+# The one string constant allowed to say ".ukey": the name of an empty 0700 directory
+# in the home of a TWIN account, never opened or read.
+UKEY_DIR_FILE = "roles/twin_host.py"
+UKEY_DIR_NAME = ".ukey"
+
 # Imports that lead to private material or to the tools that own it.
 SECRET_IMPORT_RE = re.compile(
     r"sshkeygen|atcgs|universalkey|ukey|gitidentit|private_?key|privkey|token|keyring|"
@@ -91,7 +99,7 @@ def os_name_violations(root: Path = SRC) -> list[str]:
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
         for n, line in enumerate(text.splitlines(), 1):
-            m = OS_NAME_RE.search(line)
+            m = OS_NAME_RE.search(SERVICE_MODULE_RE.sub("", line))
             if m:
                 found.append(f"{rel}:{n}: {m.group(0)}")
     return found
@@ -148,6 +156,8 @@ def secret_violations(root: Path = SRC) -> list[str]:
             if isinstance(node, ast.Constant) and isinstance(node.value, str):
                 value = node.value
                 if id(node) in docs:
+                    continue
+                if rel == UKEY_DIR_FILE and value == UKEY_DIR_NAME:
                     continue
                 if rel in MARKER_FILES:
                     if KEY_BLOCK_RE.search(value):
