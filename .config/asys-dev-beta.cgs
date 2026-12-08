@@ -1,12 +1,12 @@
 # The development workspace (Operating Space) of adminSys on HT-BETA, with the agentic
 # layout of ComplexGitSync, as HTAS's .config/htas-dev-beta.cgs does it. Project adminSys,
 # command line `asys` (planned: ticket AsPackage).
-# No level branch (opx, dev, usr): "as-dev-beta" is not a level file, since cgitsync reads
+# No level branch (opx, dev, usr): "asys-dev-beta" is not a level file, since cgitsync reads
 # <project>-<xxx>.cgs as branch xxx only for a three-character xxx, and "beta" has four.
-# The server install (no agentic layer, on main) is .config/as.cgs, next to this file.
+# The server install (no agentic layer, on main) is .config/asys.cgs, next to this file.
 #
 # Install, from an adminSys clone (its cgs environment brings cgitsync, on HT-BETA):
-#     pixi run cgitsync bootstrap .config/as-dev-beta.cgs adminSys
+#     pixi run cgitsync bootstrap .config/asys-dev-beta.cgs adminSys
 # then, from the new CGSHOME:
 #     pixi run cgitsync branch create HT-BETA              # HT-BETA in the root,
 #                                                         # adminSys_HT-BETA in every private/local mount
@@ -21,7 +21,7 @@
 # go to main (adminSys-x.y.z), merged from HT-BETA by the owner.
 #
 # sshKeyGen is mounted read-only at .genkey, on main (private/distant, nested_config
-# disabled): adminSys uses it as a tool, as as.cgs does for a server install. It is
+# disabled): adminSys uses it as a tool, as asys.cgs does for a server install. It is
 # developed in its own Operating Space (sshKeyGen's .config/keygen-dev-beta.cgs), never
 # from this one; branch create, checkout and push leave it alone.
 #

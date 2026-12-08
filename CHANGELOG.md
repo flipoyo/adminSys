@@ -1,7 +1,38 @@
 # Changelog
 
 Versions follow [Semantic Versioning](https://semver.org). The version is written in
-`pixi.toml` and `lib/common.sh`.
+`pixi.toml`, `pyproject.toml` and `lib/common.sh`.
+
+## 0.2.0
+
+The Python package `adminsys` and its command line `asys` exist (ticket `AsPackage`, first of
+two waves). `bin/sys` is unchanged for every existing command.
+
+- New command line `asys`: `asys detect` prints what `bin/sys detect` prints, `asys plan`
+  shows every change a machine would need with the exact shell command of each, and
+  `asys apply` runs that same list as root. `plan` changes nothing and needs no root; a
+  change that would lock an account out of ssh is shown as refused, and then nothing runs.
+- New resources, each able to say what it would change: packages, services, firewall
+  openings, sshd settings (with the keep-a-session-open check), the pixi install, Unix
+  users and groups, directories (owner, mode, ACL, group quota) and public keys in
+  `authorized_keys`. The distribution-dependent part stays in two files, one for the RHEL
+  family and one for Debian (untested on a live Debian), and tests enforce it.
+- New levels ORX, DEV and USR (the file systems and Unix groups of each) and a GATE
+  declaration read from a TOML file, for a private repository of GATEs.
+- `bin/sys plan` and `bin/sys apply` run `asys`. As root they run only the copy under
+  `/opt/adminSys`, and only when no other account can write its path.
+- New pixi environment `py` (Python, pytest, ruff) with the tasks `asys`, `test`, `lint-py`
+  and `fmt-check`; the default environment still has no Python, so `bin/sys` still runs on a
+  server with only bash and git. `pyproject.toml` carries the package version, written by
+  `bump-version` with the others.
+- New drafts: [TUTOS/Install-a-GATE.md](TUTOS/Install-a-GATE.md) and a section of the README.
+- Not yet: the roles `base`, `build`, `ssh-harden`, `gate` and `twin-host` (so `asys` cannot
+  yet replace `sys base` or `sys ssh-harden`), the install under `/opt/adminSys` has not been
+  tried as root, and nothing has run on a container or a real machine; the tests use fakes.
+  These come with 0.3.0.
+- `.config/as.cgs` and `.config/as-dev-beta.cgs` are named `.config/asys.cgs` and
+  `.config/asys-dev-beta.cgs` in the comments of `pixi.toml`, `.gitignore` and the
+  development install.
 
 ## 0.1.7
 

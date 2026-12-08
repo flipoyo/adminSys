@@ -1,0 +1,47 @@
+from __future__ import annotations
+
+import pytest
+
+from adminsys.core.errors import GateError
+from adminsys.gate.load import load_gate
+
+TOML = """
+[gate]
+name = "fakegate1"
+level = "ORX"
+roles = ["base", "ssh-harden", "gate"]
+
+[[twin]]
+cgs = "example:fake/Twin:fake.cgs"
+account = "faketwin"
+area = "/dat/twins/fake"
+"""
+
+
+def test_load(tmp_path):
+    p = tmp_path / "g.toml"
+    p.write_text(TOML)
+    g = load_gate(p)
+    assert g.name == "fakegate1" and g.level.name == "ORX"
+    assert g.roles == ("base", "ssh-harden", "gate")
+    assert g.twins[0].account == "faketwin"
+
+
+def test_missing_file(tmp_path):
+    with pytest.raises(GateError, match="cannot read"):
+        load_gate(tmp_path / "nope.toml")
+
+
+def test_bad_toml(tmp_path):
+    p = tmp_path / "g.toml"
+    p.write_text("[gate\nname=")
+    with pytest.raises(GateError, match="invalid TOML"):
+        load_gate(p)
+
+
+def test_invalid_names_file_and_key(tmp_path):
+    p = tmp_path / "g.toml"
+    p.write_text('[gate]\nname = "g"\nlevel = "BOSS"\n')
+    with pytest.raises(GateError) as e:
+        load_gate(p)
+    assert "g.toml" in str(e.value) and "gate.level" in str(e.value)

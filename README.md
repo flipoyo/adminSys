@@ -1,4 +1,4 @@
-# adminSys v0.1.7
+# adminSys v0.2.0
 
 *Created: 2026-11-27*
 
@@ -106,6 +106,24 @@ Space** that ComplexGitSync builds from [.config/as.cgs](.config/as.cgs) (adminS
 sshKeyGen nested), worked on from an external VS Code. Follow
 [TUTOS/Config-server-Infra-DigitalTwin.md](TUTOS/Config-server-Infra-DigitalTwin.md).
 
+### asys, the declared install of a GATE (draft)
+
+> **Draft**, from ticket `AsPackage`. In 0.2.0 the package has the resources, `plan` and
+> `apply`, but not yet the roles `base`, `ssh-harden`, `gate` and `twin-host`: they arrive in
+> 0.3.0, and until then no declaration can name a role that exists. The text is finished then.
+
+`asys` is the command line of the `adminsys` Python package. Where `bin/sys` runs actions,
+`asys` compares the machine with a declaration, a TOML file per GATE kept in a private
+repository of GATEs, and shows the shell command of every change before running it:
+
+```bash
+bin/sys plan gate-example.toml           # what would change; changes nothing, needs no root
+sudo bin/sys apply gate-example.toml     # the same list, then runs it; run twice, 0 change
+```
+
+`bin/sys` is the front of `asys` (as root it runs only the root-owned
+`/opt/adminSys` install) and stays the bash bootstrap; both run on the GATE itself. The steps are in [TUTOS/Install-a-GATE.md](TUTOS/Install-a-GATE.md).
+
 ## 4. What is portable and what is not
 
 See [CLASSIFICATION.md](CLASSIFICATION.md). In short:
@@ -129,6 +147,7 @@ Adding a family (SUSE, Arch…) means writing one `os/<family>/os.sh` and one
 | [docs/04-secrets-git-crypt.md](docs/04-secrets-git-crypt.md) | keeping private details in a public repository |
 | [docs/05-git-access-from-a-server.md](docs/05-git-access-from-a-server.md) | how a server reads a private repository (deploy key), and moving a server key out of your account |
 | [TUTOS/Config-server-Infra-DigitalTwin.md](TUTOS/Config-server-Infra-DigitalTwin.md) | installing a HydrologicalTwin server: Operating Space from `.config/as.cgs`, external VS Code |
+| [TUTOS/Install-a-GATE.md](TUTOS/Install-a-GATE.md) | declaring a GATE in a TOML file and planning and applying it with `asys` (draft, finished in 0.3.0) |
 
 ## 6. Status
 

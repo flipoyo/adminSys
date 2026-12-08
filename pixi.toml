@@ -1,6 +1,6 @@
 [workspace]
 name = "adminsys"
-version = "0.1.7"
+version = "0.2.0"
 license = "Apache-2.0"
 license-file = "LICENSE"
 description = "Administration of Linux-like systems: portable tooling, with the system-dependent part isolated in os/"
@@ -33,7 +33,7 @@ crypt-init = "bash bin/sys crypt-init"
 check-public = "bash bin/sys check-public"
 lint = "bash common/check-syntax.sh"
 # The release script lives in the private .dev mount of the development Operating Space
-# (.config/as-dev-beta.cgs), so a plain clone cannot cut a release. cgitsync version bump
+# (.config/asys-dev-beta.cgs), so a plain clone cannot cut a release. cgitsync version bump
 # runs it: pixi run bump-version {major,minor,patch} [--dry-run].
 bump-version = "bash .agent/.local/.dev/scripts/bump_version.sh"
 
@@ -60,5 +60,23 @@ cgitsync = "cgitsync"
 # The script is in the private .dev mount; it needs Python, hence this environment.
 agentic = "python .agent/.local/.dev/scripts/agentic.py"
 
+# The Python package (asys, src/adminsys): its own environment, so the default one
+# stays Python-free. A task that exists here alone is selected by plain `pixi run`.
+[feature.py.dependencies]
+python = ">=3.11,<3.14"
+pytest = "*"
+ruff = "*"
+hatchling = "*"
+
+[feature.py.pypi-dependencies]
+adminsys = { path = ".", editable = true }
+
+[feature.py.tasks]
+asys = "asys"
+test = "pytest"
+lint-py = "ruff check src tests"
+fmt-check = "ruff format --check src tests"
+
 [environments]
 cgs = ["cgs"]
+py = ["py"]

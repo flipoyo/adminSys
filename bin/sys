@@ -10,8 +10,12 @@
 #   sys ssh-harden [--yes]           key-only SSH, no root login            (root)
 #   sys crypt-init [--gpg-user ID]...        enable git-crypt for secrets/  (user)
 #   sys check-public                 scan this repo before making it public
+#   sys plan  [GATE.toml] [--role R]...      show what asys would change   (asys)
+#   sys apply [GATE.toml] [--role R]... [--yes]  run that plan             (asys, root)
 #   sys help
 #
+# plan and apply are the front of the asys command line (package adminsys): bin/sys finds
+# asys and runs it. Every other command is bash and needs no Python.
 # With pixi:  pixi run sys <command>      (root commands: sudo bin/sys <command>)
 set -euo pipefail
 
@@ -20,7 +24,38 @@ export ADMINSYS_ROOT="$ROOT"
 # shellcheck source=../lib/common.sh
 source "$ROOT/lib/common.sh"
 
-usage() { sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+
+# find_asys MODE: print the asys to run, else return 1. As root (plan or apply) only the root-owned
+# install is trusted: asys of /opt/adminSys, in a path no other account can write
+# (AsPackage D4). Otherwise: that one, else the project's py environment, else PATH.
+ASYS_ROOT_INSTALL="${ADMINSYS_ASYS_ROOT:-/opt/adminSys}"
+untrusted_path() {  # 0 if a component of $1 is not root-owned or is group/other-writable
+  local p m; p="$(readlink -f "$1")" || return 0
+  while [[ "$p" != "/" ]]; do
+    [[ "$(stat -c '%u' "$p")" == "0" ]] || return 0
+    m="$(stat -c '%a' "$p")"
+    (( (8#$m & 8#022) == 0 )) || return 0
+    p="$(dirname "$p")"
+  done
+  return 1
+}
+find_asys() {
+  local c
+  if [[ "$1" == root ]]; then
+    c="$ASYS_ROOT_INSTALL/.pixi/envs/py/bin/asys"
+    [[ -x "$c" ]] || return 1
+    if untrusted_path "$c"; then
+      echo "sys: $c is writable by a non-root account; refusing to run it as root" >&2
+      return 1
+    fi
+    printf '%s\n' "$c"; return 0
+  fi
+  for c in "$ASYS_ROOT_INSTALL/.pixi/envs/py/bin/asys" "$ROOT/.pixi/envs/py/bin/asys"; do
+    [[ -x "$c" ]] && { printf '%s\n' "$c"; return 0; }
+  done
+  command -v asys
+}
 
 cmd="${1:-help}"; shift || true
 case "$cmd" in
@@ -35,6 +70,13 @@ case "$cmd" in
     printf 'MAC          : %s\n' "$OS_MAC"
     printf 'os layer     : os/%s/\n' "$FAMILY"
     ;;
+  plan|apply)
+    mode=user; [[ "$(id -u)" == "0" ]] && mode=root
+    if ! ASYS="$(find_asys "$mode")" || [[ -z "$ASYS" ]]; then
+      echo "sys: asys is not installed (or not trusted) for '$cmd'; see TUTOS/Install-a-GATE.md." >&2
+      exit 1
+    fi
+    exec "$ASYS" "$cmd" "$@" ;;
   base)         exec bash "$ROOT/common/base.sh" "$@" ;;
   update)       exec bash "$ROOT/common/update.sh" "$@" ;;
   pixi)         exec bash "$ROOT/common/pixi-install.sh" "$@" ;;
