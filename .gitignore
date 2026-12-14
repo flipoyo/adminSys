@@ -46,3 +46,4 @@ dist/
 # The secrets repository (adminSys-secrets) is mounted at secrets/ by .config/asys-dev-beta.cgs
 # and never committed by adminSys.
 secrets/
+secrets
