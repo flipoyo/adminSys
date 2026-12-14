@@ -1,4 +1,4 @@
-# adminSys v0.3.0
+# adminSys v0.4.0
 
 *Created: 2026-11-27*
 
@@ -120,7 +120,16 @@ sudo bin/sys apply gate-example.toml     # the same list, then runs it
 `bin/sys` is the front of `asys` (as root it runs only the root-owned `/opt/adminSys`
 install) and stays the bash bootstrap; both run on the GATE itself. The declaration, the steps
 and what to do when one fails are in [TUTOS/Install-a-GATE.md](TUTOS/Install-a-GATE.md).
-The roles are `base`, `build`, `ssh-harden`, `gate` and `twin-host`. Status: they exist and are
+The declaration holds `[gate] name roles`, `[host] orx = [logins]` for the logins that run the
+host (ORX), one `[[twin]]` per twin (account of at most 27 characters), and one `[[person]]`
+line per (login, twin) with level `DEVX` or `USRX`. A person's level is per twin: it gives the
+groups `devx-<account>` or `usrx-<account>`. `[gate] level` is gone and is refused. A twin has
+three data places: `/var/twin/<account>` (sensitive), `/data/twin/<account>` (development data
+and published outputs, no USRX access) and `/home/<login>/twin/<account>` (the twin's answer to
+that person). Persons' accounts are created locked, with no password, key or sudo: put the
+public key by hand. Removing a person from the file drops them from the twin's groups and keeps
+the account; adminSys removes nothing else, so a host applied with 0.3.0 keeps its old groups
+and directories. The roles are `base`, `build`, `ssh-harden`, `gate` and `twin-host`. Status: they exist and are
 tested **on fake machines only**. No container engine was available, so nothing has run on a
 container or a real server, "run twice, nothing changes" is shown on fakes only, parity with
 `bin/sys base` is not proven on any family, Debian has only run on fakes, and the root-owned

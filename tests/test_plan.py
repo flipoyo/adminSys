@@ -125,7 +125,7 @@ def test_render_columns_align():
 
 def test_render_without_level_or_pretty_name():
     text = render_plan(build_plan(host_of(pretty=""), [FixedRole("r", [])]))
-    assert text.splitlines()[0] == "host htb1 (rhel) — level none"
+    assert text.splitlines()[0] == "host htb1 (rhel)"
     assert text.splitlines()[-1] == "0 to add, 0 to change, 0 unchanged"
 
 

@@ -3,6 +3,39 @@
 Versions follow [Semantic Versioning](https://semver.org). The version is written in
 `pixi.toml`, `pyproject.toml` and `lib/common.sh`.
 
+## 0.4.0
+
+Host levels and data places (ticket `HostLevels`). **Everything here was tested on fake
+machines only.** Nothing ran on a container or a real server: HostTakeover proves it on HTB1
+and MOLO1. **The spelling of a GATE file breaks**, hence a minor version.
+
+- The machine levels are now **ORX, DEVX and USRX**. A level is given **per twin**, by hand:
+  `[[person]]` with `login`, `twin` and `level` (DEVX or USRX), one line per login and twin;
+  ORX is given only by `[host] orx = [logins]`, for the whole host. `[gate] level` is gone and
+  a file that still has it is refused with the reason; `DEV` and `USR` are refused and name
+  the new spelling.
+- Each twin has its own groups, `devx-<account>` and `usrx-<account>`; an account is at most
+  27 characters, a login at most 32. DEVX on one twin gives nothing on another.
+- Three data places: `/var/twin/<account>` for sensitive data (unchanged); `/data/twin/<account>`
+  for development data and published outputs, `<account>:devx-<account>` `2770`, **no USRX
+  access**; `/home/<login>/twin/<account>` for the twin's answer to a person,
+  `<login>:<account>` `2770`. `/data` and `/data/twin` are now `root:root` `0755`. `/dat` was
+  a typo and is gone.
+- `asys` makes the account of a listed person when it is missing: **locked**, with no
+  password, no key and no sudo (ORX logins also get `as-orx` and the administrative group).
+  Put the public key by hand. adminSys never makes or stores a password, key or secret.
+- A person removed from the file is removed from the twin's groups by a `~` change (new
+  resource `GroupMembers`); the account is kept.
+- Each person's `/home/<login>` and `/home/<login>/twin` become `<login>:<login>` `0710`, with
+  an ACL giving the twin's account execute only, so the account can reach its answer folder.
+  This also applies to an account that already exists: check its primary group is named after
+  the login before the first apply.
+- **Migration from 0.3.0.** A host applied with 0.3.0 keeps its `as-dev` and `as-usr` groups,
+  `/dat` and the old modes: adminSys removes nothing. `GroupMembers` removes only from the
+  twin groups; a login dropped from `[host] orx` stays in `as-orx` until removed by hand.
+- `asys plan` prints no level in its header, since a host has no single level.
+- Documents: the TUTOS, the README section on `asys`, and AdditionalSpecs 8.13 follow.
+
 ## 0.3.0
 
 Second wave of the Python package `adminsys` (ticket `AsPackage`): the roles. **Everything

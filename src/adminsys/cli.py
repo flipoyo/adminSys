@@ -114,11 +114,7 @@ def _build_plan(args: argparse.Namespace) -> Any:
         except ValueError as exc:
             raise UsageError(str(exc)) from exc
 
-    host = detect_host(
-        fs=Fs(Path(args.root)),
-        runner=RUNNER_FACTORY(),
-        level=gate.level if gate is not None else None,
-    )
+    host = detect_host(fs=Fs(Path(args.root)), runner=RUNNER_FACTORY())
     return build_plan(host, roles)
 
 

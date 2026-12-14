@@ -73,8 +73,10 @@ def render_plan(plan: Plan) -> str:
     family = host.os.family
     pretty = getattr(host, "pretty_name", "")
     where = f"{family}, {pretty}" if pretty else family
-    level = host.level.name if host.level is not None else "none"
-    lines = [f"host {host.name} ({where}) \N{EM DASH} level {level}"]
+    header = f"host {host.name} ({where})"
+    if host.level is not None:
+        header += f" \N{EM DASH} level {host.level.name}"
+    lines = [header]
     rows: list[tuple[str, str]] = []
     for entry in plan.entries:
         if entry.refusal:

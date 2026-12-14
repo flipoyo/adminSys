@@ -89,25 +89,39 @@ names servers and addresses). Example, with invented names:
 ```toml
 [gate]
 name = "gate-example"
-level = "ORX"                      # ORX, DEV or USR
 roles = ["base", "ssh-harden", "gate"]
+
+[host]
+orx = ["alice"]                    # logins that run the whole host; optional
 
 [[twin]]
 cgs = "github:example-org/ExampleTwin:example.cgs"
 account = "exampletwin"            # the Unix account that holds the Operating Space
 # area = "/var/twin/exampletwin"   # optional: the PRIVATE area; this is the default
+
+[[person]]                         # one line per (login, twin)
+login = "bob"
+twin = "exampletwin"               # the account of a declared [[twin]]
+level = "DEVX"                     # DEVX or USRX
+
+[[person]]
+login = "carol"
+twin = "exampletwin"
+level = "USRX"
 ```
 
-The levels mirror the atCGS profiles:
+A person holds a level **for one twin**: DEVX on a twin gives nothing on another. The levels
+mirror the atCGS profiles:
 
-| Level | File systems | Unix group |
-|---|---|---|
-| ORX | `/var`, `/dat`, `/home` | `as-orx` |
-| DEV | `/data`, `/home` | `as-dev` |
-| USR | `/home` | `as-usr` |
+| Level | Held by | Unix group | What it can do |
+|---|---|---|---|
+| ORX | the logins of `[host] orx`, for the whole host | `as-orx`, and the server's administrative group (`wheel` or `sudo`) | runs the host; the twin's pipeline runs as the twin's account, called by an ORX login |
+| DEVX | a login, for one twin | `devx-<account>` | develops that twin: reads and writes `/data/twin/<account>` |
+| USRX | a login, for one twin | `usrx-<account>` | uses that twin: receives its answer in `/home/<login>/twin/<account>`; never reads `/data` |
 
-The level comes from the GATE TOML only, spelled ORX, DEV or USR; adminSys never reads it
-from elsewhere.
+The level comes from the GATE TOML only; adminSys never reads it from elsewhere. The old
+one-level-per-host key `[gate] level` is gone and is **refused**, as are the old spellings `DEV`
+and `USR`.
 
 The keys, as `asys` reads them (`src/adminsys/gate/schema.py`). Any other key is an error that
 names it.
@@ -115,19 +129,25 @@ names it.
 | Key | Required | Rule |
 |---|---|---|
 | `[gate] name` | yes | letters, digits, `.`, `_`, `-`; starts with a letter or digit |
-| `[gate] level` | yes | `ORX`, `DEV` or `USR` |
+| `[gate] level` | no | **refused**: a level is no longer one per host |
 | `[gate] roles` | no | list of role names, no duplicate; default none |
+| `[host] orx` | no | list of distinct logins; default none; a login may also be a `[[person]]`; never the account of a twin |
 | `[[twin]] cgs` | yes | non-empty text, the TWIN's Operating Space declaration |
-| `[[twin]] account` | yes | a valid Unix account name; unique in the file; it is the TWIN's name |
+| `[[twin]] account` | yes | a Unix account name of 1 to **27** characters; unique in the file; it is the TWIN's name; may not start with `devx-` or `usrx-` nor be `as-orx` |
 | `[[twin]] area` | no | the **private** area: an absolute path below `/`, no `..`; unique; default `/var/twin/<account>` |
+| `[[person]] login` | yes | a Unix login of 1 to 32 characters; not the account of a twin; same reserved names as an account |
+| `[[person]] twin` | yes | the account of a declared `[[twin]]` |
+| `[[person]] level` | yes | `DEVX` or `USRX` (`ORX` is given by `[host] orx`) |
+
+The limit of 27 characters on an account is the 32 characters of a Unix group name minus the 5
+of `devx-`. A login holds at most one line per twin.
 
 The public area of a TWIN, `/data/twin/<account>`, is derived and never written in the file;
 a private `area` equal to the public area of any TWIN is an error.
 
-The directories of each level (owner, group, mode) are written in `src/adminsys/levels.py`:
-`/dat` (ORX) and `/data` (DEV) are `2770`, group `as-orx` or `as-dev`; `/var` and `/home` are
-`0755`, root. The level's groups are created, and on ORX the server's administrative group
-(`wheel` or `sudo`) is added.
+The ORX level makes the directories `/var` and `/home` (`root:root`, `0755`) and the groups
+`as-orx` and the server's administrative group (`wheel` or `sudo`). The groups of DEVX and
+USRX are made per twin by the role `twin-host`.
 
 **Roles.** `roles` names what is applied after the level; `--role` adds more. A role name that
 does not exist is a usage error (exit 2). The five roles, as the code does them:
@@ -137,7 +157,7 @@ does not exist is a usage error (exit 2). The five roles, as the code does them:
 | `base` | the packages of the default groups of `packages.ini` (and `with_groups`), `pixi`, then the firewall service, the rule opening ssh, time sync, the intrusion guard and automatic security updates. It never touches the ssh service. |
 | `build` | the compiler packages (group `build`, and `autotools` on request). Packages only. |
 | `ssh-harden` | four sshd settings in a first-read drop-in: no password, no keyboard-interactive, no root login, public keys on. Under the lockout guard, which checks every login account (stricter than the bash command, which checks only the invoking user). |
-| `gate` | the level's groups and directories, **plus** the TWIN places: it includes `twin-host`. |
+| `gate` | the ORX groups and directories, **plus** the TWIN places: it includes `twin-host`. |
 | `twin-host` | for each `[[twin]]` the places below. Usable alone. |
 | | `gate` and `twin-host` need a GATE file; given with `--role` alone they are a usage error. |
 
@@ -157,26 +177,50 @@ of the TWINs, because `gate` includes `twin-host`. A resource listed twice is pl
 **Parity with `bin/sys base` is not proven on any family.** That is why no `bin/sys` command
 is retired and `bin/sys` stays the bootstrap.
 
-### Where a TWIN lives
+### Where a TWIN lives, and its three data places
 
 `<account>` is the TWIN's account name. For each `[[twin]]`, the role `twin-host` makes the
-account and these places:
+account, the groups `devx-<account>` and `usrx-<account>`, and these places:
 
-| Place | Holds | Owner, group, mode |
-|---|---|---|
-| `/var/twin/<account>` (or the `area` of the file) | the **private** data, held by ORX | `<account>:<account>`, `0750` |
-| `/data/twin/<account>` | the **public** data: input and output of the TWIN | `<account>:as-dev`, `2770` |
-| `/data/twin` | parent of the public areas; the group `as-dev` is made by the role | `root:as-dev`, `2775` |
-| `/home/<account>/.ukey` | the private place of the UniversalKey: an **empty** directory | `<account>:<account>`, `0700` |
+| Place | Holds | Owner, group, mode | Who |
+|---|---|---|---|
+| `/var/twin/<account>` (or the `area` of the file) | the **sensitive** data | `<account>:<account>`, `0750` | the account; never DEVX or USRX |
+| `/data/twin/<account>` | the **development** data and the outputs the pipeline publishes | `<account>:devx-<account>`, `2770` | the account and the twin's DEVX; **no USRX access** |
+| `/home/<login>/twin/<account>` | the twin's **answer** to that person | `<login>:<account>`, `2770` | the person; the account writes |
+| `/data`, `/data/twin` | parents only | `root:root`, `0755` | traverse only |
+| `/home/<account>/.ukey` | the private place of the UniversalKey: an **empty** directory | `<account>:<account>`, `0700` | the account |
+
+For each person, `/home/<login>` and `/home/<login>/twin` are `<login>:<login>`, `0710`, with an
+ACL giving the twin's account execute only (`u:<account>:--x`) for each twin the person holds,
+so the account can reach the answer folder and nothing else. Nothing else is made in a person's
+home.
+
+The rule a TWIN's own `.cgs` follows: sensitive data, and anything that must never reach a DEVX
+or a USRX, mounts at `/var/twin/<account>`; development data and published outputs at
+`/data/twin/<account>`; the answer to a user at `/home/<login>/twin/<account>`.
 
 The parent of a private area elsewhere than `/var/twin` is made as well (one level, `root`,
 `0755`), unless a level already owns it. Nothing is created in `/run`. adminSys only prepares
 the places; sshKeyGen and atCGS fill `.ukey`, and no key is ever created, read or written by
 `asys`.
 
-Users (USR and DEV) keep their own `/home/<login>` and only send requests to a TWIN, which
-answers into their own space. adminSys creates nothing in users' homes: it does not know their
-logins. The delivery of answers is atCGS's job.
+### Persons and logins
+
+- **A person's account is made locked**: no password, no key, no sudo. The public key is put by
+  hand afterwards ([docs/03](../docs/03-ssh-authorized-keys.md)). adminSys never makes or stores
+  a password, a key or a secret. A login in `[host] orx` is also put in `as-orx` and the
+  server's administrative group.
+- **Removing a person** from the declaration drops them from the twin's groups (a `~` line in
+  the plan) and keeps the account and its home.
+- **Removing a login from `[host] orx`** does not remove it from `as-orx` nor from the
+  administrative group: the plan only adds there. Remove it by hand.
+- **A host applied with 0.3.0** keeps its old groups, directories and modes: adminSys removes
+  nothing. The first apply of this version changes `/data` and `/data/twin` to `root:root`
+  `0755` and the public areas to the group `devx-<account>`; remove the old groups and
+  directories by hand once nothing uses them.
+
+The delivery of an answer into `/home/<login>/twin/<account>` is the pipeline's job, run by atCGS
+as the twin's account.
 
 ## Step 4. Plan, on the GATE
 
@@ -188,7 +232,7 @@ to see its verdict):
 bin/sys plan gate-example.toml       # the front of: asys plan gate-example.toml
 ```
 
-The output opens with the host, its family and its level, then one line per change:
+The output opens with the host and its family, then one line per change:
 `+` to add, `~` to change, `=` already as wanted, followed by the exact shell command that
 apply would run (extra information, when there is one, comes after the command as a shell
 comment, so a line can be pasted). The last line gives the totals. A machine already set up
@@ -242,8 +286,15 @@ not given here.
 
 Typical cases:
 
-- **`gate.level: 'orx' must be one of ORX, DEV, USR`**: the level is spelled in capitals; the
-  message of every GATE file fault starts with the file name and names the key.
+- **`gate.level: no longer accepted: one level for the whole host is gone; levels are per twin
+  ([[person]] login, twin, level DEVX or USRX) and ORX is given by [host] orx`**: remove the
+  key. The message of every GATE file fault names the key.
+- **`person[0].level: 'DEV' is now spelled 'DEVX'`** (or `USR`, `USRX`): spell it as asked.
+  `person[0].level: ORX is given by [host] orx, not by [[person]]`: move the login to `[host] orx`.
+- **`twin[0].account: '...' is not a valid Unix account name of 1 to 27 characters (the group
+  devx-<account> is limited to 32)`**: shorten the account.
+- **`person[0].twin: '...' is not the account of a declared [[twin]]`**, and
+  **`person: '<login>' on twin '<account>' declared twice`**: one line per login and twin.
 - **`unknown key(s) ...`**: a key the file may not hold; it is never ignored.
 - **`refused: ... would lock out <account>: no key in authorized_keys`**: the lockout guard.
   An sshd change that turns off passwords is refused while a login account has no key, while

@@ -1,4 +1,4 @@
-"""roles/gate.py (lane J2): the hardware level of a GATE, on fakes only."""
+"""roles/gate.py: the ORX structure of a GATE and its twin-host resources, on fakes only."""
 
 from __future__ import annotations
 
@@ -6,33 +6,25 @@ import pytest
 
 from adminsys.engine.apply import apply_plan
 from adminsys.engine.plan import build_plan
-from adminsys.gate.load import load_gate
-from adminsys.levels import DEV, ORX, USR
+from adminsys.gate.schema import Gate, Person, Twin
+from adminsys.levels import ORX
 from adminsys.os.debian import Debian
 from adminsys.os.rhel import Rhel
 from adminsys.resources.account import Group, User
 from adminsys.resources.directory import Directory
+from adminsys.resources.group_members import GroupMembers
 from adminsys.roles.gate import ROLE, GateRole
 from adminsys.roles.role import load_role
+from adminsys.roles.twin_host import TwinHostRole
 from fakes import FakeOsFamily, FakeRootFs, FakeRunner, make_host
 
-TOML = """
-[gate]
-name = "gate-example"
-level = "{level}"
-roles = ["gate", "twin-host"]
-
-[[twin]]
-cgs = "github:example-org/ExampleTwin:exampletwin.cgs"
-account = "exampletwin"
-area = "/dat/twins/exampletwin"
-"""
+FAMILIES = [FakeOsFamily, Rhel, Debian]
 
 
-def gate_of(tmp_path, level="ORX"):
-    path = tmp_path / "gate-example.toml"
-    path.write_text(TOML.format(level=level))
-    return load_gate(path)
+def gate_of(**kw):
+    twins = (Twin("x", "aa", "/var/twin/aa"), Twin("y", "bb", "/var/twin/bb"))
+    persons = (Person("bob", "aa", "DEVX"), Person("cat", "bb", "USRX"))
+    return Gate(name="gate-example", orx=("alice",), twins=twins, persons=persons, **kw)
 
 
 def host_with(family, tmp_path):
@@ -43,14 +35,10 @@ def host_with(family, tmp_path):
 
 
 def make_dir(host, r):
-    """The directory as the applied command leaves it: a real folder, owner recorded."""
     target = host.fs.path(r.path)
     target.mkdir(parents=True, exist_ok=True)
     target.chmod(int(r.mode, 8))
     host.fs._owners[target.as_posix()] = (r.owner, r.group)
-
-
-FAMILIES = [FakeOsFamily, Rhel, Debian]
 
 
 def test_role_surface():
@@ -59,78 +47,76 @@ def test_role_surface():
     assert GateRole.description
 
 
-def test_loaded_by_name(tmp_path):
-    role = load_role("gate", gate=gate_of(tmp_path))
-    assert isinstance(role, GateRole)
+def test_loaded_by_name():
+    assert isinstance(load_role("gate", gate=gate_of()), GateRole)
 
 
 @pytest.mark.parametrize("family", FAMILIES)
-@pytest.mark.parametrize("level", [ORX, DEV, USR])
-def test_resources_are_the_level_resources(tmp_path, family, level):
-    from adminsys.gate.schema import Gate
-
+def test_resources_are_orx_then_twin_host(tmp_path, family):
     host = host_with(family(), tmp_path)
-    resources = GateRole(Gate(name="gate-example", level=level)).resources(host)
-    assert resources == level.resources(host.os)
-    assert all(isinstance(r, (Group, Directory)) for r in resources)
+    gate = gate_of()
+    assert GateRole(gate).resources(host) == (
+        ORX.resources(host.os) + TwinHostRole(gate.twins, gate.persons, gate.orx).resources(host)
+    )
 
 
 @pytest.mark.parametrize("family", FAMILIES)
-def test_orx_plan_makes_groups_and_directories(tmp_path, family):
+def test_empty_gate_is_the_orx_structure_only(tmp_path, family):
     host = host_with(family(), tmp_path)
-    gate = gate_of(tmp_path, "ORX")
-    plan = build_plan(host, [GateRole(gate)])
-    labels = [c.label for c in plan.changes()]
-    assert "group as-orx" in labels
-    assert f"group {host.os.sudo_group()}" in labels
-    assert "directory /dat" in labels
-    (dat,) = [c for c in plan.changes() if c.label == "directory /dat"]
-    assert "install -d -o root -g as-orx -m 2770 /dat" in dat.command
+    res = GateRole(Gate(name="g")).resources(host)
+    assert res == ORX.resources(host.os)
+    assert all(isinstance(r, (Group, Directory)) for r in res)
+    assert "/dat" not in {getattr(r, "path", "") for r in res}
+
+
+@pytest.mark.parametrize("family", FAMILIES)
+def test_plan_makes_orx_groups_once(tmp_path, family):
+    host = host_with(family(), tmp_path)
+    plan = build_plan(host, [GateRole(gate_of()), TwinHostRole(gate_of().twins)])
+    labels = [e.resource.describe() for e in plan.entries]
+    assert labels.count("group as-orx") == 1
+    assert labels.count(f"group {host.os.sudo_group()}") == 1
+    assert labels.count("directory /data/twin") == 1
+    assert "members of devx-aa" in labels and "user alice" in labels
 
 
 def test_no_identity_in_the_resources(tmp_path):
     host = host_with(FakeOsFamily(), tmp_path)
-    resources = GateRole(gate_of(tmp_path)).resources(host)
-    assert {r.kind for r in resources} == {"group", "directory", "user"}
+    kinds = {r.kind for r in GateRole(gate_of()).resources(host)}
+    assert kinds == {"group", "directory", "user", "group-members"}
+    users = {r.name: r for r in GateRole(gate_of()).resources(host) if isinstance(r, User)}
+    assert users["bob"].groups == () and "as-orx" in users["alice"].groups
 
 
 @pytest.mark.parametrize("family", FAMILIES)
 def test_second_apply_changes_nothing(tmp_path, family):
     host = host_with(family(), tmp_path)
-    gate = gate_of(tmp_path, "ORX")
-    role = GateRole(gate)
+    role = GateRole(gate_of())
     first = build_plan(host, [role])
     assert first.totals().add > 0
     assert apply_plan(first).failed is None
-    # Converge the fake machine as the applied commands would have left it.
     for r in role.resources(host):
         if isinstance(r, User):
             host.runner.set_state(
-                f"getent passwd {r.name}", 0, f"{r.name}:x:1000:1000::/home/{r.name}:{r.shell}"
+                f"getent passwd {r.name}", 0, f"{r.name}:x:1000:1000::/home/{r.name}:/bin/bash"
             )
+            host.runner.set_state(f"id -nG {r.name}", 0, " ".join(r.groups))
         elif isinstance(r, Group):
             host.runner.set_state(f"getent group {r.name}", 0, f"{r.name}:x:1000:")
+        elif isinstance(r, GroupMembers):
+            host.runner.set_state(
+                f"getent group {r.group}", 0, f"{r.group}:x:1000:{','.join(r.members)}"
+            )
         else:
             make_dir(host, r)
+            if r.acl:
+                facl = "".join(f"user:{e.principal}:{e.perms}\n" for e in r.acl)
+                host.runner.set_state(f"getfacl -p -c {r.path}", 0, facl)
     second = build_plan(host, [role])
-    assert second.changes() == []
     assert second.totals().add == 0 and second.totals().change == 0
-
-
-def test_gate_role_also_lists_the_twin_accounts_and_areas(tmp_path):
-    from adminsys.roles.twin_host import TwinHostRole
-
-    host = host_with(FakeOsFamily(), tmp_path)
-    gate = gate_of(tmp_path)
-    resources = GateRole(gate).resources(host)
-    assert resources == gate.level.resources(host.os) + TwinHostRole(gate.twins).resources(host)
-    plan = build_plan(host, [GateRole(gate), TwinHostRole(gate.twins)])
-    labels = [e.resource.describe() for e in plan.entries]
-    assert labels.count("user exampletwin") == 1
-    assert "directory /dat/twins/exampletwin" in labels
 
 
 def test_never_runs_a_command_when_planning(tmp_path):
     host = host_with(Rhel(), tmp_path)
-    build_plan(host, [GateRole(gate_of(tmp_path))])
+    build_plan(host, [GateRole(gate_of())])
     assert host.runner.calls == []
