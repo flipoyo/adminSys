@@ -37,13 +37,7 @@ lint = "bash common/check-syntax.sh"
 # runs it: pixi run bump-version {major,minor,patch} [--dry-run].
 bump-version = "bash .agent/.local/.dev/scripts/bump_version.sh"
 
-# ComplexGitSync on the HydrologicalTwin line (HT-BETA), as cawaqs pins it: the
-# installation mode of a server joining the HydrologicalTwin infrastructure. From an
-# external VS Code, `pixi run cgitsync bootstrap ...` builds an adminSys
-# Operating Space that holds the sshKeyGen repository, and the system is installed
-# from there. A separate environment, so the server bootstrap (default: git, openssh,
-# no python) is unchanged. pixi.lock pins the commit; `pixi update -e cgs
-# complexgitsync` moves it to the tip of HT-BETA.
+#dependencies for cgitsync
 [feature.cgs.dependencies]
 python = ">=3.11,<3.14"  # ComplexGitSync needs 3.11
 git = "*"
