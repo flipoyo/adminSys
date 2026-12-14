@@ -56,5 +56,5 @@ partitioning rules.
 
 The log of the original server (its host name, its administrator's login, which research
 projects it serves, how its provider's installer behaved) is private to that machine. If you
-want to keep such a log next to these scripts, put it under `secrets/`: it will be
-encrypted. See [docs/04-secrets-git-crypt.md](docs/04-secrets-git-crypt.md).
+want to keep such a log next to these scripts, put it in the secrets repository mounted at
+`secrets/`; it will be encrypted. See [docs/04-secrets-git-crypt.md](docs/04-secrets-git-crypt.md).

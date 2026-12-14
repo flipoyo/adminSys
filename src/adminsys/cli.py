@@ -49,6 +49,20 @@ def build_parser() -> argparse.ArgumentParser:
             p.set_defaults(func=cmd_apply)
         else:
             p.set_defaults(func=cmd_plan)
+
+    hosts = sub.add_parser(
+        "hosts", help="the host inventory (needs the unlocked secrets repository)"
+    )
+    hosts.add_argument(
+        "--secrets", metavar="PATH", default=None, help="the secrets directory (default: secrets/)"
+    )
+    hosts_sub = hosts.add_subparsers(dest="hosts_action", metavar="ACTION", required=True)
+    hosts_sub.add_parser("list", help="print the host names and families")
+    env = hosts_sub.add_parser("env", help="print export lines, one per host")
+    env.add_argument(
+        "--write", action="store_true", help="write ~/.config/adminsys/hosts.env instead"
+    )
+    hosts.set_defaults(func=cmd_hosts)
     return parser
 
 
@@ -79,6 +93,24 @@ def cmd_detect(args: argparse.Namespace) -> int:
 
     host = detect_host(fs=Fs(Path(args.root)), runner=RUNNER_FACTORY())
     print(render_detect(host))
+    return EXIT_OK
+
+
+def cmd_hosts(args: argparse.Namespace) -> int:
+    from adminsys import hosts as inventory
+
+    secrets = Path(args.secrets) if args.secrets else None
+    found = inventory.load_inventory(secrets)
+    if args.hosts_action == "list":
+        print(inventory.render_list(found))
+    elif args.write:
+        path = inventory.write_env_file(found)
+        print(f"wrote {path}")
+        print(
+            "[ -f ~/.config/adminsys/hosts.env ] && . ~/.config/adminsys/hosts.env", file=sys.stderr
+        )
+    else:
+        print(inventory.render_env(found))
     return EXIT_OK
 
 

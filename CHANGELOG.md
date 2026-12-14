@@ -3,6 +3,35 @@
 Versions follow [Semantic Versioning](https://semver.org). The version is written in
 `pixi.toml`, `pyproject.toml` and `lib/common.sh`.
 
+## 0.5.0
+
+The host inventory (ticket `HostInventory`). **Tested on fakes only**: the secrets repository
+does not exist yet, so `asys hosts` has never run on a real inventory, and `$HTB1` and `$MOLO1`
+reaching their hosts is not proven; HostTakeover and the owner prove it at the first unlock.
+
+- New command `asys hosts list` (names and families, never an address), `asys hosts env` (one
+  `export NAME=address` line per host) and `asys hosts env --write` (writes
+  `~/.config/adminsys/hosts.env`, mode `0600` in a `0700` directory, to be sourced by
+  `~/.bashrc`; asys never edits it). `--secrets PATH` points elsewhere. They read
+  `secrets/hosts.toml`, one table per host (name in upper case, address, port, login, family
+  `rhel` or `debian`), and refuse in one line naming `docs/04-secrets-git-crypt.md` when
+  `secrets/` is missing, empty, or still encrypted by git-crypt. Frozen in AdditionalSpecs 8.15.
+- The inventory lives in a repository of its own, `adminSys-secrets`, encrypted by git-crypt and
+  mounted at `secrets/` by `.config/asys-dev-beta.cgs` as a private/local mount; `secrets/` is
+  ignored by adminSys and `secrets/README.md` is gone from this repository. An unlocked clone
+  lives on the admin's own machine only, never on a host. adminSys writes no SSH `Host` block:
+  sshKeyGen reads the same `hosts.toml`.
+- `docs/04-secrets-git-crypt.md` is rewritten for the secrets repository;
+  `docs/secrets-repository-template/` holds its first content, with documentation-range
+  placeholders only.
+- **The owner creates it, once:** the private repository `adminSys-secrets` on `github:flipoyo`
+  (the forge URL is **derived** from the other mounts of the file, not confirmed) with a `main`
+  seed, `git-crypt init`, a copy of `docs/secrets-repository-template/` with the `.example`
+  suffixes dropped, and the first push only after `git-crypt status -e` lists every file but
+  `README.md` and `.gitattributes`. Until it exists, a bootstrap cannot clone that mount.
+- **Planned for the next release:** the `secrets/**` rule of `.gitattributes` (kept this release
+  as a guard) and `bin/sys crypt-init`, with its mentions on README lines 16 and 90, go.
+
 ## 0.4.0
 
 Host levels and data places (ticket `HostLevels`). **Everything here was tested on fake

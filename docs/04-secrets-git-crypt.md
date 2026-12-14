@@ -1,72 +1,101 @@
-# 04 — Private details in a public repository (git-crypt)
+# 04 — The secrets repository (git-crypt)
 
 *Created: 2026-11-27*
 
-This repository is public. Some administration knowledge is not: real IP addresses, host
-names, who has access, provider notes. [git-crypt](https://github.com/AGWA/git-crypt)
-encrypts the files under `secrets/` when you commit and decrypts them when you check out,
-so they live in the same repository as the scripts but are unreadable to everyone else.
+adminSys is a public repository. What is specific to your servers is not: real addresses,
+who reaches what. It lives in a repository of its own, `adminSys-secrets`, private and
+encrypted by [git-crypt](https://github.com/AGWA/git-crypt), mounted at `secrets/` by
+`.config/asys-dev-beta.cgs`. adminSys tracks nothing under `secrets/`.
 
-## 1. Set up (once, before the first secret)
-
-```bash
-git init -b main                       # if not already a repository
-bin/sys crypt-init --export-key ~/safe/adminsys.key
+```mermaid
+graph TD
+    O["owner: create, git-crypt init, push"] --> R["adminSys-secrets<br/>encrypted"]
+    R -->|"mounted at secrets/"| A["adminSys tree"]
+    A -->|"unlock by hand"| H["secrets/hosts.toml<br/>secrets/hosts/NAME.toml"]
+    H -->|"asys hosts env --write"| E["~/.config/adminsys/hosts.env"]
+    E -->|"sourced by ~/.bashrc"| S["$HTB1, $MOLO1 in a shell"]
+    H -.->|"read, never written"| G["genkey (sshKeyGen)"]
 ```
 
-`crypt-init` runs `git-crypt init` and saves the symmetric key **outside** the repository
-(it refuses a path inside it). Back that file up somewhere independent: a password
-manager, an encrypted USB stick. It is the only way to read `secrets/` on another machine.
+## 1. What it protects
 
-To let colleagues unlock with their own GPG key, no key file to pass around:
+The host inventory `secrets/hosts.toml` (name, address, port, login, family of each host)
+and the declaration of each host, `secrets/hosts/NAME.toml`. A document of adminSys writes
+`$HTB1` or `$MOLO1`, never an address.
+
+## 2. Create it (the owner, once)
+
+Nobody but the owner creates or pushes this repository.
+
+1. Create the new private repository `adminSys-secrets`, with a `main` branch, on the same
+   forge and account as the others.
+2. Clone it, then `git-crypt init` **before the first file**, and export the key
+   **outside** the repository: `git-crypt export-key ~/safe/adminsys-secrets.key`. Back it up
+   somewhere independent.
+3. Copy the content of [secrets-repository-template/](secrets-repository-template/) to the
+   root, drop the `.example` suffix and put the real addresses.
+4. `git-crypt status -e` lists every file but `README.md` and `.gitattributes` as encrypted.
+5. Only then the first commit and push.
+
+## 3. Mount and unlock
+
+`pixi run cgitsync bootstrap .config/asys-dev-beta.cgs adminSys` clones it at `secrets/`
+(the repository must exist, with `main`, before). It arrives locked. Unlock it by hand:
 
 ```bash
-bin/sys crypt-init --gpg-user colleague@example.org
+cd secrets && git-crypt unlock /path/to/keyfile
 ```
 
-(or later, by hand: `git-crypt add-gpg-user <KEYID>`.)
+until sshKeyGen's `git-crypt-keys` and `genkey crypt-unlock` do it. `cgitsync status` shows
+the mount as locked or unlocked. Before unlocking, the files are opaque binary blobs.
 
-## 2. Daily use
+## 4. Use it
 
 ```bash
-cp my-inventory.md secrets/            # any file under secrets/ is encrypted
-git add secrets
-git-crypt status -e                    # MUST list your file as encrypted: check before every push
-git commit -m "inventory" && git push
+asys hosts list                 # names and families, never an address
+asys hosts env                  # export NAME=address lines on stdout
+asys hosts env --write          # writes ~/.config/adminsys/hosts.env (0600, directory 0700)
 ```
 
-On a new machine: `git clone`, then `git-crypt unlock /path/to/adminsys.key`
-(or just `git-crypt unlock` with a GPG identity added as above). Before unlocking, the
-files are opaque binary blobs.
+Add this one line to `~/.bashrc` by hand (asys never edits it):
 
-## 3. What git-crypt does *not* protect
+```bash
+[ -f ~/.config/adminsys/hosts.env ] && . ~/.config/adminsys/hosts.env
+```
 
-| Visible to everyone | Why |
+A shell then knows `$HTB1` and `$MOLO1` without `asys` and without the repository unlocked.
+Run `asys hosts env --write` again after the inventory changed. genkey reads the same
+`hosts.toml` and writes the SSH `Host` blocks: **adminSys writes none**.
+
+If `secrets/` is missing, or empty, or `hosts.toml` is absent, or still ciphertext, the
+command refuses in one line and names this document:
+
+- `host inventory missing: <path> is not there or is empty; mount the secrets repository at secrets/ (see docs/04-secrets-git-crypt.md)`
+- `host inventory locked: <path> is still encrypted by git-crypt; unlock the secrets repository on this machine (see docs/04-secrets-git-crypt.md)`
+
+## 5. What git-crypt does *not* hide
+
+| Visible to everyone with access to the repository | Why |
 |---|---|
-| file **names** and folder layout under `secrets/` | only contents are encrypted |
-| commit messages, dates, authors | git metadata is not encrypted |
+| file **names** and folder layout | only contents are encrypted: use neutral names |
+| commit messages, dates, authors | git metadata is not encrypted: no secret in a message |
 | file **sizes**, and that a file changed | ciphertext length follows the plaintext |
-| anything **outside** `secrets/` | no rule covers it |
+| `README.md` and `.gitattributes` | left readable on purpose |
 
-So: neutral file names, no secrets in commit messages, and run
-`bin/sys check-public` before publishing anything.
+## 6. Rules
 
-## 4. Rules that keep it safe
+1. **Initialise before the first secret.** A file committed in clear text, even once, stays
+   in history; deleting it later does not help.
+2. **The key is the secret.** Lose it and the content is gone; if it leaks, change the real
+   addresses and logins, not just the key. Keep two copies.
+3. **An unlocked clone lives on the admin's own machine only, never on a host.** A host
+   gets its own declaration from the run, not the addresses of the other hosts.
+4. **No private SSH key in any repository.**
+5. Run `git-crypt status -e` before every push, and `bin/sys check-public` before
+   publishing adminSys.
 
-1. **Initialise before the first commit of a secret.** A file committed in clear text, even
-   once, stays in history forever; deleting it later does not help. `crypt-init` refuses if
-   something is already tracked under `secrets/`.
-2. **The key is the secret.** Anyone with the key can read *every version ever committed*
-   under `secrets/`, including future clones of the public repository. If the key leaks,
-   change the real secrets (passwords, keys, addresses), not just the git-crypt key.
-3. **Lose the key and have no GPG user, and the content is gone.** Keep two copies.
-4. **`.gitattributes` itself must stay readable** (it is, by the last rule in that file);
-   do not put it under `secrets/`.
-5. **Use it for small text files.** It is not meant for large binaries or for private
-   keys you could simply not commit (a private SSH key never belongs in any repository).
+## 7. Legacy path
 
-## 5. When not to use git-crypt
-
-If nobody else needs the secret and you do not want it in a public repository at all, keep
-it in a password manager. git-crypt fits *shared, low-volume, text* knowledge that should
-travel with the scripts.
+`bin/sys crypt-init` enabled git-crypt under `secrets/` of adminSys itself, and the
+`secrets/**` rule of `.gitattributes` stays for one more release as a guard. Both go in the
+release after the host inventory: use the repository above.

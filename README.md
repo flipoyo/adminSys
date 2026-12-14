@@ -1,4 +1,4 @@
-# adminSys v0.4.0
+# adminSys v0.5.0
 
 *Created: 2026-11-27*
 
@@ -157,7 +157,7 @@ Adding a family (SUSE, Arch…) means writing one `os/<family>/os.sh` and one
 | [docs/01-os-and-partitioning.md](docs/01-os-and-partitioning.md) | choosing a distribution, partition layout, provider installer pitfalls |
 | [docs/02-accounts-and-access.md](docs/02-accounts-and-access.md) | first level of the install: declare admins and users, keys, sudo, groups and ACLs, quotas, departures, audit, locked-out recovery |
 | [docs/03-ssh-authorized-keys.md](docs/03-ssh-authorized-keys.md) | declaring a public key for a user |
-| [docs/04-secrets-git-crypt.md](docs/04-secrets-git-crypt.md) | keeping private details in a public repository |
+| [docs/04-secrets-git-crypt.md](docs/04-secrets-git-crypt.md) | the secrets repository: host inventory, `asys hosts`, git-crypt |
 | [docs/05-git-access-from-a-server.md](docs/05-git-access-from-a-server.md) | how a server reads a private repository (deploy key), and moving a server key out of your account |
 | [TUTOS/Config-server-Infra-DigitalTwin.md](TUTOS/Config-server-Infra-DigitalTwin.md) | installing a HydrologicalTwin server: Operating Space from `.config/asys.cgs`, external VS Code |
 | [TUTOS/Install-a-GATE.md](TUTOS/Install-a-GATE.md) | declaring a GATE in a TOML file and planning and applying it with `asys` |

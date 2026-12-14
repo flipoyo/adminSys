@@ -1,3 +1,6 @@
+# Guard, kept for ONE release (HostInventory): the secrets live in their own repository,
+# adminSys-secrets, mounted at secrets/ and ignored here. This rule stays in case something is
+# ever tracked under secrets/ by mistake, and goes in the release after HostInventory.
 # git-crypt: everything under secrets/ is encrypted on commit and decrypted on checkout.
 # Enable with:  bin/sys crypt-init   (BEFORE the first commit of a secret).
 secrets/** filter=git-crypt diff=git-crypt

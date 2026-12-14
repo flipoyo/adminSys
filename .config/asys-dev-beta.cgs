@@ -29,11 +29,19 @@
 #   .agent/.local      .dev, .localSpec, .claude   adminSys_HT-BETA
 #   .omniscience       the ledger                  adminSys_HT-BETA
 #   .cgitsync/.memory  the memory                  ComplexGitSync_adminSys_HT-BETA
+#   secrets            the host inventory          adminSys_HT-BETA (the secrets repository, below)
 # fallback_branch is only the seed `branch create` starts from:
 #   .dev, .localSpec, .claude  ComplexGitSync_CGS-ALPHA (ComplexGitSync's agentic content),
 #                              adapted on the adminSys branch right after the checkout.
 #   .omniscience               main
 # The planning surface is .agent/.local/.dev/DevTickets.
+#
+# The secrets repository (adminSys-secrets, mounted at secrets/): its content is encrypted by
+# git-crypt. Its main is only the seed (fallback_branch) and must exist; after `branch create`
+# the mount takes the derived branch adminSys_HT-BETA. The owner creates it, with a main branch, BEFORE the bootstrap; nobody else
+# creates or pushes it. It is cloned locked: unlock it by hand (docs/04-secrets-git-crypt.md).
+# An unlocked clone lives on the admin's own machine only, never on a host. adminSys tracks
+# nothing under secrets/ (.gitignore). Read docs/04-secrets-git-crypt.md first.
 #
 # .self-history is not declared (its remote has no main): `self-history adopt` gives the
 # twin a fresh history. The memory's nested config-memory.cgs stays disabled.
@@ -58,6 +66,9 @@ repos = [
     # the tool — read-only, on HT-BETA
     { repository = "github:flipoyo/omniscience", relative_path = ".omniscience", fallback_branch = "main", private = true, writable = true, nested_config = "disabled" },
     { repository = "github:flipoyo/.memory", relative_path = ".cgitsync/.memory", fallback_branch = "main", private = true, writable = true, nested_config = "disabled" },
+
+    # the secrets repository, encrypted by git-crypt, created by the owner
+    { repository = "github:flipoyo/adminSys-secrets", relative_path = "secrets", fallback_branch = "main", private = true, writable = true, nested_config = "disabled" },
 
     # .distant — shared, read-only, the same for every conforming project
     { repository = "github:flipoyo/.ticketing", relative_path = ".agent/.distant/ticket", default_branch = "main", fallback_branch = "main", private = true },

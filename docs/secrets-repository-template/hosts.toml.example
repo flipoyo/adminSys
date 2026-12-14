@@ -1,0 +1,15 @@
+# The host inventory: one table per host, the table name being the host's name
+# (upper case, a valid shell identifier). Format: AdditionalSpecs 8.15.1.
+# Placeholders only, in the documentation ranges. Put the real addresses in hosts.toml
+# AFTER git-crypt init and BEFORE the first commit.
+
+[HTB1]
+address = "192.0.2.10"      # hostname, IPv4 or IPv6 literal
+port    = 22                # optional, 1 to 65535, default 22
+login   = "admin"           # the account used to reach it
+family  = "rhel"            # "rhel" or "debian"
+
+[MOLO1]
+address = "198.51.100.20"
+login   = "admin"
+family  = "debian"
