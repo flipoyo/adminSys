@@ -1,6 +1,6 @@
 [workspace]
 name = "adminsys"
-version = "0.1.4"
+version = "0.5.0"
 license = "Apache-2.0"
 license-file = "LICENSE"
 description = "Administration of Linux-like systems: portable tooling, with the system-dependent part isolated in os/"
@@ -32,14 +32,12 @@ ssh-agent = "bash bin/sys ssh-agent"
 crypt-init = "bash bin/sys crypt-init"
 check-public = "bash bin/sys check-public"
 lint = "bash common/check-syntax.sh"
+# The release script lives in the private .dev mount of the development Operating Space
+# (.config/asys-dev-beta.cgs), so a plain clone cannot cut a release. cgitsync version bump
+# runs it: pixi run bump-version {major,minor,patch} [--dry-run].
+bump-version = "bash .agent/.local/.dev/scripts/bump_version.sh"
 
-# ComplexGitSync on the HydrologicalTwin line (HT-BETA), as cawaqs pins it: the
-# installation mode of a server joining the HydrologicalTwin infrastructure. From an
-# external VS Code, `pixi run cgitsync bootstrap ...` builds an adminSys
-# Operating Space that holds the sshKeyGen repository, and the system is installed
-# from there. A separate environment, so the server bootstrap (default: git, openssh,
-# no python) is unchanged. pixi.lock pins the commit; `pixi update -e cgs
-# complexgitsync` moves it to the tip of HT-BETA.
+#dependencies for cgitsync
 [feature.cgs.dependencies]
 python = ">=3.11,<3.14"  # ComplexGitSync needs 3.11
 git = "*"
@@ -51,6 +49,28 @@ complexgitsync = { git = "https://github.com/flipoyo/ComplexGitSync.git", branch
 # alone, so plain `pixi run cgitsync <command>` selects it, without `-e cgs`.
 [feature.cgs.tasks]
 cgitsync = "cgitsync"
+# The owner commands an agent obeys here: `pixi run agentic --help` lists them, and
+# `pixi run agentic --check` fails when the list and the orders in CLAUDE.md differ.
+# The script is in the private .dev mount; it needs Python, hence this environment.
+agentic = "python .agent/.local/.dev/scripts/agentic.py"
+
+# The Python package (asys, src/adminsys): its own environment, so the default one
+# stays Python-free. A task that exists here alone is selected by plain `pixi run`.
+[feature.py.dependencies]
+python = ">=3.11,<3.14"
+pytest = "*"
+ruff = "*"
+hatchling = "*"
+
+[feature.py.pypi-dependencies]
+adminsys = { path = ".", editable = true }
+
+[feature.py.tasks]
+asys = "asys"
+test = "pytest"
+lint-py = "ruff check src tests"
+fmt-check = "ruff format --check src tests"
 
 [environments]
 cgs = ["cgs"]
+py = ["py"]

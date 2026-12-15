@@ -1,7 +1,160 @@
 # Changelog
 
 Versions follow [Semantic Versioning](https://semver.org). The version is written in
-`pixi.toml` and `lib/common.sh`.
+`pixi.toml`, `pyproject.toml` and `lib/common.sh`.
+
+## 0.5.0
+
+The host inventory (ticket `HostInventory`). **Tested on fakes only**: the secrets repository
+does not exist yet, so `asys hosts` has never run on a real inventory, and `$HTB1` and `$MOLO1`
+reaching their hosts is not proven; HostTakeover and the owner prove it at the first unlock.
+
+- New command `asys hosts list` (names and families, never an address), `asys hosts env` (one
+  `export NAME=address` line per host) and `asys hosts env --write` (writes
+  `~/.config/adminsys/hosts.env`, mode `0600` in a `0700` directory, to be sourced by
+  `~/.bashrc`; asys never edits it). `--secrets PATH` points elsewhere. They read
+  `secrets/hosts.toml`, one table per host (name in upper case, address, port, login, family
+  `rhel` or `debian`), and refuse in one line naming `docs/04-secrets-git-crypt.md` when
+  `secrets/` is missing, empty, or still encrypted by git-crypt. Frozen in AdditionalSpecs 8.15.
+- The inventory lives in a repository of its own, `adminSys-secrets`, encrypted by git-crypt and
+  mounted at `secrets/` by `.config/asys-dev-beta.cgs` as a private/local mount; `secrets/` is
+  ignored by adminSys and `secrets/README.md` is gone from this repository. An unlocked clone
+  lives on the admin's own machine only, never on a host. adminSys writes no SSH `Host` block:
+  sshKeyGen reads the same `hosts.toml`.
+- `docs/04-secrets-git-crypt.md` is rewritten for the secrets repository;
+  `docs/secrets-repository-template/` holds its first content, with documentation-range
+  placeholders only.
+- **The owner creates it, once:** the private repository `adminSys-secrets` on `github:flipoyo`
+  (the forge URL is **derived** from the other mounts of the file, not confirmed) with a `main`
+  seed, `git-crypt init`, a copy of `docs/secrets-repository-template/` with the `.example`
+  suffixes dropped, and the first push only after `git-crypt status -e` lists every file but
+  `README.md` and `.gitattributes`. Until it exists, a bootstrap cannot clone that mount.
+- **Planned for the next release:** the `secrets/**` rule of `.gitattributes` (kept this release
+  as a guard) and `bin/sys crypt-init`, with its mentions on README lines 16 and 90, go.
+
+## 0.4.0
+
+Host levels and data places (ticket `HostLevels`). **Everything here was tested on fake
+machines only.** Nothing ran on a container or a real server: HostTakeover proves it on HTB1
+and MOLO1. **The spelling of a GATE file breaks**, hence a minor version.
+
+- The machine levels are now **ORX, DEVX and USRX**. A level is given **per twin**, by hand:
+  `[[person]]` with `login`, `twin` and `level` (DEVX or USRX), one line per login and twin;
+  ORX is given only by `[host] orx = [logins]`, for the whole host. `[gate] level` is gone and
+  a file that still has it is refused with the reason; `DEV` and `USR` are refused and name
+  the new spelling.
+- Each twin has its own groups, `devx-<account>` and `usrx-<account>`; an account is at most
+  27 characters, a login at most 32. DEVX on one twin gives nothing on another.
+- Three data places: `/var/twin/<account>` for sensitive data (unchanged); `/data/twin/<account>`
+  for development data and published outputs, `<account>:devx-<account>` `2770`, **no USRX
+  access**; `/home/<login>/twin/<account>` for the twin's answer to a person,
+  `<login>:<account>` `2770`. `/data` and `/data/twin` are now `root:root` `0755`. `/dat` was
+  a typo and is gone.
+- `asys` makes the account of a listed person when it is missing: **locked**, with no
+  password, no key and no sudo (ORX logins also get `as-orx` and the administrative group).
+  Put the public key by hand. adminSys never makes or stores a password, key or secret.
+- A person removed from the file is removed from the twin's groups by a `~` change (new
+  resource `GroupMembers`); the account is kept.
+- Each person's `/home/<login>` and `/home/<login>/twin` become `<login>:<login>` `0710`, with
+  an ACL giving the twin's account execute only, so the account can reach its answer folder.
+  This also applies to an account that already exists: check its primary group is named after
+  the login before the first apply.
+- **Migration from 0.3.0.** A host applied with 0.3.0 keeps its `as-dev` and `as-usr` groups,
+  `/dat` and the old modes: adminSys removes nothing. `GroupMembers` removes only from the
+  twin groups; a login dropped from `[host] orx` stays in `as-orx` until removed by hand.
+- `asys plan` prints no level in its header, since a host has no single level.
+- Documents: the TUTOS, the README section on `asys`, and AdditionalSpecs 8.13 follow.
+
+## 0.3.0
+
+Second wave of the Python package `adminsys` (ticket `AsPackage`): the roles. **Everything
+here was tested on fake machines only.** No container engine exists on the development
+workstation, so nothing ran on a container or on a real server; Debian has only run on
+fakes; the root-owned `/opt/adminSys` path of `bin/sys` has never run as root.
+
+- New roles for `asys plan` and `asys apply`: `base` (the packages of the default groups of
+  `packages.ini`, pixi, the firewall with the ssh opening, time sync, the intrusion guard and
+  automatic security updates), `build` (the compilers), `ssh-harden` (key-only sshd and no
+  root login, under a lockout check that covers every login account, stricter than
+  `sys ssh-harden`), `gate` (the groups and directories of the GATE level, plus the TWIN
+  places) and `twin-host` (the TWIN places alone). `--role base` and the roles named in a
+  GATE file now work.
+- TWIN layout, for each `[[twin]]` of a GATE file, where `<account>` is the TWIN name:
+  a Unix account; its private data in `/var/twin/<account>` (the key `area` of the file is
+  now optional and means this private area; owner `<account>`, mode 0750); its public data,
+  input and output, in `/data/twin/<account>`, derived and never written in the file (owner
+  `<account>`, group `as-dev`, mode 2770, under `/data/twin` set to `root:as-dev` 2775); and
+  an empty `/home/<account>/.ukey`, mode 0700, the only place prepared for a UniversalKey.
+  Nothing is created in `/run` and nothing in a user's home. A private area at or below
+  `/data/twin` is refused.
+- **Not reproduced from `bin/sys`:** the system upgrade, the package index refresh, the extra
+  repositories (EPEL), the intrusion-guard jail file, skipping a missing package (the role
+  fails the apply on one), `ssh-harden --undo` and its confirmation question. **Parity with
+  `bin/sys base` is not proven on any family**, so no `bin/sys` command is retired; `sys plan`
+  and `sys apply` still only front `asys`.
+- The tests guard that only the two OS family files name a package manager, a firewall or a
+  service unit, and that no code reaches a key or a token. The parity test with `bin/sys base`
+  is a skeleton that skips: the container harness does not yet install the package inside
+  the container.
+- Correction: the 0.2.0 commit carried test fixtures that held whole private-key armor lines
+  (fake text, no real key), which `bin/sys check-public` refuses; the check had been run
+  before those files were tracked, so it did not see them. They are rebuilt from pieces in
+  0.3.0. Do not publish 0.2.0 alone.
+- `README.md` and `TUTOS/Install-a-GATE.md` describe the roles and the layout, and say what
+  is not verified.
+
+## 0.2.0
+
+The Python package `adminsys` and its command line `asys` exist (ticket `AsPackage`, first of
+two waves). `bin/sys` is unchanged for every existing command.
+
+- New command line `asys`: `asys detect` prints what `bin/sys detect` prints, `asys plan`
+  shows every change a machine would need with the exact shell command of each, and
+  `asys apply` runs that same list as root. `plan` changes nothing and needs no root; a
+  change that would lock an account out of ssh is shown as refused, and then nothing runs.
+- New resources, each able to say what it would change: packages, services, firewall
+  openings, sshd settings (with the keep-a-session-open check), the pixi install, Unix
+  users and groups, directories (owner, mode, ACL, group quota) and public keys in
+  `authorized_keys`. The distribution-dependent part stays in two files, one for the RHEL
+  family and one for Debian (untested on a live Debian), and tests enforce it.
+- New levels ORX, DEV and USR (the file systems and Unix groups of each) and a GATE
+  declaration read from a TOML file, for a private repository of GATEs.
+- `bin/sys plan` and `bin/sys apply` run `asys`. As root they run only the copy under
+  `/opt/adminSys`, and only when no other account can write its path.
+- New pixi environment `py` (Python, pytest, ruff) with the tasks `asys`, `test`, `lint-py`
+  and `fmt-check`; the default environment still has no Python, so `bin/sys` still runs on a
+  server with only bash and git. `pyproject.toml` carries the package version, written by
+  `bump-version` with the others.
+- New drafts: [TUTOS/Install-a-GATE.md](TUTOS/Install-a-GATE.md) and a section of the README.
+- Not yet: the roles `base`, `build`, `ssh-harden`, `gate` and `twin-host` (so `asys` cannot
+  yet replace `sys base` or `sys ssh-harden`), the install under `/opt/adminSys` has not been
+  tried as root, and nothing has run on a container or a real machine; the tests use fakes.
+  These come with 0.3.0.
+- `.config/as.cgs` and `.config/as-dev-beta.cgs` are named `.config/asys.cgs` and
+  `.config/asys-dev-beta.cgs` in the comments of `pixi.toml`, `.gitignore` and the
+  development install.
+
+## 0.1.7
+
+- New task `pixi run agentic {--help,--check}`: lists the owner commands an agent obeys
+  and fails when that list and the orders in `CLAUDE.md` differ. The script is private (the
+  development Operating Space) and runs in the `cgs` environment.
+
+## 0.1.6
+
+- `.gitignore`: key material is now `*.ukey` (sshKeyGen's UniversalKey), instead of
+  `*.glyph`.
+- `.config/as-dev-beta.cgs`: the planned command line is `asys`, and sshKeyGen is mounted
+  read-only at `.genkey`, on `main`.
+
+## 0.1.5
+
+- The development Operating Space is set up: its agentic mounts are adapted to adminSys
+  (checklist `as-dev`, versioning, tickets, specs), and `CLAUDE.md`/`AGENT.md` at the root
+  point into them.
+- New task `pixi run bump-version {major,minor,patch}`: writes the version to `pixi.toml`,
+  `lib/common.sh` and the README title, all or none. It needs the development Operating
+  Space (the script is private).
 
 ## 0.1.4
 

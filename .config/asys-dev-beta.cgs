@@ -1,12 +1,12 @@
 # The development workspace (Operating Space) of adminSys on HT-BETA, with the agentic
 # layout of ComplexGitSync, as HTAS's .config/htas-dev-beta.cgs does it. Project adminSys,
-# command line `as` (pixi run as).
-# No level branch (opx, dev, usr): "as-dev-beta" is not a level file, since cgitsync reads
+# command line `asys` (planned: ticket AsPackage).
+# No level branch (opx, dev, usr): "asys-dev-beta" is not a level file, since cgitsync reads
 # <project>-<xxx>.cgs as branch xxx only for a three-character xxx, and "beta" has four.
-# The server install (no agentic layer, on main) is .config/as.cgs, next to this file.
+# The server install (no agentic layer, on main) is .config/asys.cgs, next to this file.
 #
 # Install, from an adminSys clone (its cgs environment brings cgitsync, on HT-BETA):
-#     pixi run cgitsync bootstrap .config/as-dev-beta.cgs adminSys
+#     pixi run cgitsync bootstrap .config/asys-dev-beta.cgs adminSys
 # then, from the new CGSHOME:
 #     pixi run cgitsync branch create HT-BETA              # HT-BETA in the root,
 #                                                         # adminSys_HT-BETA in every private/local mount
@@ -20,19 +20,28 @@
 # Branches (RootBareBranch): only the adminSys root takes the bare branch HT-BETA. Releases
 # go to main (adminSys-x.y.z), merged from HT-BETA by the owner.
 #
-# sshKeyGen is NOT a repository of this tree: it is developed in its own Operating Space
-# (sshKeyGen's .config/keygen-dev-beta.cgs). adminSys uses it as a tool (as.cgs nests it
-# for a server install), it does not develop it here.
+# sshKeyGen is mounted read-only at .genkey, on main (private/distant, nested_config
+# disabled): adminSys uses it as a tool, as asys.cgs does for a server install. It is
+# developed in its own Operating Space (sshKeyGen's .config/keygen-dev-beta.cgs), never
+# from this one; branch create, checkout and push leave it alone.
 #
 # Private/local (private, writable): the branch is never typed, cgitsync derives it:
 #   .agent/.local      .dev, .localSpec, .claude   adminSys_HT-BETA
 #   .omniscience       the ledger                  adminSys_HT-BETA
 #   .cgitsync/.memory  the memory                  ComplexGitSync_adminSys_HT-BETA
+#   secrets            the host inventory          adminSys_HT-BETA (the secrets repository, below)
 # fallback_branch is only the seed `branch create` starts from:
 #   .dev, .localSpec, .claude  ComplexGitSync_CGS-ALPHA (ComplexGitSync's agentic content),
 #                              adapted on the adminSys branch right after the checkout.
 #   .omniscience               main
 # The planning surface is .agent/.local/.dev/DevTickets.
+#
+# The secrets repository (adminSys-secrets, mounted at secrets/): its content is encrypted by
+# git-crypt. Its main is only the seed (fallback_branch) and must exist; after `branch create`
+# the mount takes the derived branch adminSys_HT-BETA. The owner creates it, with a main branch, BEFORE the bootstrap; nobody else
+# creates or pushes it. It is cloned locked: unlock it by hand (docs/04-secrets-git-crypt.md).
+# An unlocked clone lives on the admin's own machine only, never on a host. adminSys tracks
+# nothing under secrets/ (.gitignore). Read docs/04-secrets-git-crypt.md first.
 #
 # .self-history is not declared (its remote has no main): `self-history adopt` gives the
 # twin a fresh history. The memory's nested config-memory.cgs stays disabled.
@@ -51,11 +60,15 @@ repos = [
     # the product — private
     { repository = "github:flipoyo/adminSys", fallback_branch = "main" },
 
-    # the tool — read-only, on HT-BETA
-    { repository = "github:flipoyo/ComplexGitSync", default_branch = "HT-BETA", fallback_branch = "HT-BETA", nested_config = "disabled", private = true },
+    # the key tool — read-only, on main (developed in its own Operating Space)
+    { repository = "github:flipoyo/sshKeyGen", relative_path = ".genkey", default_branch = "main", fallback_branch = "main", nested_config = "disabled", private = true },
 
+    # the tool — read-only, on HT-BETA
     { repository = "github:flipoyo/omniscience", relative_path = ".omniscience", fallback_branch = "main", private = true, writable = true, nested_config = "disabled" },
     { repository = "github:flipoyo/.memory", relative_path = ".cgitsync/.memory", fallback_branch = "main", private = true, writable = true, nested_config = "disabled" },
+
+    # the secrets repository, encrypted by git-crypt, created by the owner
+    { repository = "github:flipoyo/adminSys-secrets", relative_path = "secrets", fallback_branch = "main", private = true, writable = true, nested_config = "disabled" },
 
     # .distant — shared, read-only, the same for every conforming project
     { repository = "github:flipoyo/.ticketing", relative_path = ".agent/.distant/ticket", default_branch = "main", fallback_branch = "main", private = true },

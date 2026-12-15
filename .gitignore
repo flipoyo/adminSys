@@ -4,7 +4,7 @@
 # never commit key material, whatever its name
 *.key
 *.pem
-*.glyph
+*.ukey
 id_ed25519*
 id_rsa*
 *.age
@@ -14,17 +14,17 @@ id_rsa*
 *.tmp
 *.bak
 
-# github.com:flipoyo/sshKeyGen, nested by .config/as.cgs
+# github.com:flipoyo/sshKeyGen, nested by .config/asys.cgs
 sshKeyGen/
 
-# ComplexGitSync's own state in an Operating Space (cgitsync bootstrap .config/as.cgs)
+# ComplexGitSync's own state in an Operating Space (cgitsync bootstrap .config/asys.cgs)
 .cgitsync/
 adminSys.lgr
 
 # no LLM
 .claude/
 
-# Development Operating Space (.config/as-dev-beta.cgs): the agentic mounts
+# Development Operating Space (.config/asys-dev-beta.cgs): the agentic mounts
 .cgitsync/.memory
 ComplexGitSync
 .omniscience
@@ -34,4 +34,16 @@ ComplexGitSync
 .agent/.local/.claude
 .agent/.local/.dev
 .agent/.local/.localSpec
-sshKeyGen
+.genkey
+
+# Python package (src/adminsys)
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+dist/
+
+# The secrets repository (adminSys-secrets) is mounted at secrets/ by .config/asys-dev-beta.cgs
+# and never committed by adminSys.
+secrets/
+secrets

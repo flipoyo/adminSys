@@ -1,0 +1,29 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "adminsys"
+version = "0.5.0"
+description = "Administration of Linux-like systems: portable tooling, with the system-dependent part isolated in os/"
+license = "Apache-2.0"
+requires-python = ">=3.11,<3.14"
+dependencies = []
+
+[project.scripts]
+asys = "adminsys.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/adminsys"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "tests"]
+markers = ["container: needs podman, skipped when it is absent"]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

@@ -14,8 +14,19 @@
 #
 # Install, from a ComplexGitSync outside the project (adminSys's own pixi environment
 # brings one, on HT-BETA):
-#     pixi run cgitsync bootstrap .config/as.cgs <name>
+#     pixi run cgitsync bootstrap .config/asys.cgs <name>
 # then each command with --search-dir <CGSHOME>.
+#
+# Root-owned install (D4 of ticket AsPackage). `asys apply` runs as root, so it must run
+# from a tree no other account can write, or any process of that account becomes root.
+# On a GATE, install as root with the CGS home at /opt, so adminSys lands in /opt/adminSys:
+#     sudo cgitsync bootstrap .config/asys.cgs <name>      (CGSHOME=/opt)
+# then make the tree root-owned and not group- or world-writable, sshKeyGen included:
+#     sudo chown -R root:root /opt/adminSys
+#     sudo chmod -R go-w /opt/adminSys
+# and build the asys environment there, as root:  cd /opt/adminSys && pixi install -e py
+# `bin/sys apply` runs only /opt/adminSys's asys when it is root; the admin's own clone
+# is for `asys plan` and for development, never for `apply`.
 
 project = { name = "adminSys", default_branch = "main" }
 

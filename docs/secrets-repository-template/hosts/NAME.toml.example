@@ -1,0 +1,5 @@
+# Placeholder for the declaration of host NAME (file hosts/NAME.toml, NAME as in hosts.toml,
+# for example HTB1). This is a GATE.toml: ticket HostTakeover defines what it holds.
+# It may hold no address of another host.
+
+[gate]

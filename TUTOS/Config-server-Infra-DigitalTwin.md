@@ -6,7 +6,7 @@
 
 **What this document is.** How to install a server that joins the HydrologicalTwin
 infrastructure: an **Operating Space** of adminSys, made by ComplexGitSync from
-[`.config/as.cgs`](../.config/as.cgs), holding adminSys and sshKeyGen, opened in an
+[`.config/asys.cgs`](../.config/asys.cgs), holding adminSys and sshKeyGen, opened in an
 **external VS Code** (Remote-SSH from your workstation), from which the system is installed.
 
 **Why it exists.** The plain install of the [README](../README.md) gives one `~/adminSys`
@@ -24,7 +24,7 @@ the infrastructure.
 graph LR
     W["your workstation<br/>VS Code + Remote-SSH"] -->|ssh| S
     subgraph S["the server"]
-        B["~/adminSys<br/>seed clone: bootstrap only"] -->|cgitsync bootstrap .config/as.cgs| O
+        B["~/adminSys<br/>seed clone: bootstrap only"] -->|cgitsync bootstrap .config/asys.cgs| O
         subgraph O["Operating Space (CGSHOME)"]
             A["adminSys/<br/>bin/sys, os/, secrets/"] --- K["adminSys/sshKeyGen/"]
         end
@@ -89,7 +89,7 @@ ssh -T git@github-adminsys           # must greet "flipoyo/adminSys"
 ## Step 5. Send ComplexGitSync through the alias
 
 genkey's key answers only to the alias `github-adminsys`. ComplexGitSync clones adminSys as
-`git@github.com:flipoyo/adminSys.git`, the URL [`as.cgs`](../.config/as.cgs) implies. One
+`git@github.com:flipoyo/adminSys.git`, the URL [`asys.cgs`](../.config/asys.cgs) implies. One
 git rule rewrites that URL, and only that one, to the alias:
 
 ```bash
@@ -113,7 +113,7 @@ pixi run cgitsync --version          # installs the cgs environment the first ti
 ## Step 7. Bootstrap the Operating Space
 
 ```bash
-pixi run cgitsync bootstrap .config/as.cgs
+pixi run cgitsync bootstrap .config/asys.cgs
 ```
 
 It clones adminSys (ssh, through Step 5's rule) and sshKeyGen (https, no key needed) into a
@@ -164,6 +164,17 @@ sudo bin/sys ssh-harden              # ONLY once every user has a key; keep this
 `ssh-harden` locks out anyone without a key: open a **second** VS Code window on `htb1` and
 check that it connects before you close the first one
 ([docs/02, section 5](../docs/02-accounts-and-access.md)).
+
+## Declaring the server as a GATE
+
+Steps 1 to 9 install the server with `bin/sys`, which stays the bash bootstrap. A server
+that hosts TWINs is a **GATE**: it is also declared in a TOML file kept in a private
+repository of GATEs, planned with `bin/sys plan` and applied with `sudo bin/sys apply` **on the
+GATE itself** (the front of `asys`), from a root-owned `/opt/adminSys` rather than from this
+Operating Space; its TWINs are then installed by atCGS as each TWIN's account. The levels
+ORX (the whole host), DEVX and USRX (one twin each) come from that TOML. All of it, and what to do when a step fails, is in
+[Install-a-GATE.md](Install-a-GATE.md). That path has not yet been run as root on a real
+server.
 
 ## Keeping the server up to date
 

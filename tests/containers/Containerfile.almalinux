@@ -1,0 +1,8 @@
+# Disposable AlmaLinux 10 machine for adminSys tests (family rhel), running systemd.
+# The tag is set once, in harness.py (ALMA_TAG); keep this default in step with it.
+ARG ALMA_TAG=10
+FROM docker.io/library/almalinux:${ALMA_TAG}
+RUN dnf -y install systemd sudo passwd shadow-utils openssh-server which findutils tar \
+    && dnf clean all
+STOPSIGNAL SIGRTMIN+3
+CMD ["/sbin/init"]

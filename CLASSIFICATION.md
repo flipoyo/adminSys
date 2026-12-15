@@ -37,6 +37,15 @@ Everything below is behind an `os_*` function or a `packages.ini` entry:
 | Time sync unit | `chronyd` | `chrony` |
 | Reboot-needed test | `needs-restarting -r` | `/var/run/reboot-required` |
 
+## The same boundary in the Python package
+
+The `asys` package (`src/adminsys/`) keeps the rule: `src/adminsys/os/rhel.py` and
+`os/debian.py` hold the commands and the unit, firewall and package names of one family, as
+`os/<family>/os.sh` does for the bash scripts; the resources and the roles name none of
+them. Nothing moved between the portable part and `os/<family>/`: the system-dependent
+surface above is now written once for bash and once for Python, until a role has parity
+with its `bin/sys` command.
+
 ## Portable on purpose
 
 `pixi` (a static binary), `ssh-agent` as a systemd user service, sshd drop-ins in
@@ -47,5 +56,5 @@ partitioning rules.
 
 The log of the original server (its host name, its administrator's login, which research
 projects it serves, how its provider's installer behaved) is private to that machine. If you
-want to keep such a log next to these scripts, put it under `secrets/`: it will be
-encrypted. See [docs/04-secrets-git-crypt.md](docs/04-secrets-git-crypt.md).
+want to keep such a log next to these scripts, put it in the secrets repository mounted at
+`secrets/`; it will be encrypted. See [docs/04-secrets-git-crypt.md](docs/04-secrets-git-crypt.md).
