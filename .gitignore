@@ -34,3 +34,4 @@ ComplexGitSync
 .agent/.local/.claude
 .agent/.local/.dev
 .agent/.local/.localSpec
+sshKeyGen
