@@ -3,6 +3,27 @@
 Versions follow [Semantic Versioning](https://semver.org). The version is written in
 `pixi.toml`, `pyproject.toml` and `lib/common.sh`.
 
+## 0.6.5
+
+The closing release of Molo1Takeover (with 0.6.4's closing): the fail2ban finding is fixed.
+
+- `os/debian/packages.ini`, group `security`: `nftables` is installed, before `fail2ban`. Debian 13
+  makes fail2ban ban through nftables (`jail.d/defaults-debian.conf`), and without the package the
+  jail ran and counted bans but nothing blocked. New test
+  `test_debian_security_installs_what_fail2ban_bans_with`. RHEL was read, not run: its `security`
+  group has `firewalld`, which pulls nftables, so it needs no change (not run on a real AlmaLinux
+  host).
+- `TUTOS/Install-a-GATE.md`, `base` row: says the intrusion guard needs nftables on Debian.
+- MOLO1 got `nftables` by hand first (owner, 2026-12-16): before it, no `nft`, no `f2b` chain; after
+  it and a restart of fail2ban, a test ban of a documentation address appeared in the ruleset and
+  its unban removed it. The next `asys apply` on MOLO1 shows `= package nftables`. A host applied
+  with 0.6.4 or earlier has nftables only if someone installed it: one `git pull` in `/opt/adminSys`
+  and `asys apply` installs it.
+- The short ticket `fail2ban-nftables` is closed. The `/bin/sh` shell of the test logins is
+  accepted (locked accounts, checked with `sudo -u`).
+- Ran on: MOLO1 Debian 13 by the owner for the confirmation by hand; the workstation for the tests
+  (531 passed) and `lint-py`.
+
 ## 0.6.4
 
 Molo1Takeover closed (Gate B); G4 was reached on 2026-12-16 with 0.6.3. Specs and tickets only.

@@ -9,7 +9,7 @@
 # os/<family>/os.sh defines. Nothing outside os/ may call dnf, apt, ufw...
 
 ADMINSYS_ROOT="${ADMINSYS_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
-ADMINSYS_VERSION="0.6.4"
+ADMINSYS_VERSION="0.6.5"
 
 if [[ -t 1 ]]; then
   _B=$'\e[1;34m'; _G=$'\e[1;32m'; _Y=$'\e[1;33m'; _R=$'\e[1;31m'; _0=$'\e[0m'

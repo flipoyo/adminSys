@@ -154,7 +154,7 @@ does not exist is a usage error (exit 2). The five roles, as the code does them:
 
 | Role | Does |
 |---|---|
-| `base` | the packages of the default groups of `packages.ini`, except `containers`, which is opt-in for `asys` (and `with_groups`), `pixi`, then the firewall service, the rule opening ssh, time sync, the intrusion guard and automatic security updates. It never touches the ssh service. |
+| `base` | the packages of the default groups of `packages.ini`, except `containers`, which is opt-in for `asys` (and `with_groups`), `pixi`, then the firewall service, the rule opening ssh, time sync, the intrusion guard (on Debian with `nftables`, which fail2ban bans through) and automatic security updates. It never touches the ssh service. |
 | `build` | the compiler packages (group `build`, and `autotools` on request). Packages only. |
 | `ssh-harden` | four sshd settings in a first-read drop-in: no password, no keyboard-interactive, no root login, public keys on. Under the lockout guard, which checks every login account (stricter than the bash command, which checks only the invoking user). |
 | `gate` | the ORX groups and directories, **plus** the TWIN places: it includes `twin-host`. |

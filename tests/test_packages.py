@@ -78,3 +78,10 @@ def test_agrees_with_shell_pkg_group(fam, cls):
             check=True,
         ).stdout.split()
         assert out == cls().packages(g), (fam, g)
+
+
+def test_debian_security_installs_what_fail2ban_bans_with():
+    """Debian 13 bans through nftables: without the package fail2ban only counts a ban."""
+    group = Debian().packages("security")
+    assert "nftables" in group
+    assert group.index("nftables") < group.index("fail2ban")
