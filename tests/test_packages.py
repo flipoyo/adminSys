@@ -22,7 +22,6 @@ DEFAULTS = [
     "ssh",
     "crypt",
     "security",
-    "containers",
 ]
 
 
@@ -53,9 +52,11 @@ def test_groups_match_between_families():
 
 
 @pytest.mark.parametrize("cls", [Rhel, Debian])
-def test_default_groups_are_those_of_sys_base(cls):
+def test_default_groups_are_those_of_sys_base_without_containers(cls):
     assert cls().default_groups() == DEFAULTS
     assert "build" not in cls().default_groups()
+    assert "containers" not in cls().default_groups()  # opt-in for asys since 0.6.2
+    assert "containers" in cls().groups()  # the group itself stays, for with_groups
 
 
 def test_packages_and_unknown_group():

@@ -9,7 +9,10 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-#: the groups `sys base` installs by default (GROUPS_DEFAULT of common/base.sh)
+#: the groups `asys` installs by default: those of `sys base` (GROUPS_DEFAULT of
+#: common/base.sh) except "containers", opt-in for asys since 0.6.2 (Molo1Takeover, owner
+#: 2026-12-16): containers are set aside for now, and asys fails on a missing package where
+#: `sys base` skips it (apptainer has no Debian 13 candidate). Opt in with `with_groups`.
 DEFAULT_GROUPS: tuple[str, ...] = (
     "core",
     "editors",
@@ -19,7 +22,6 @@ DEFAULT_GROUPS: tuple[str, ...] = (
     "ssh",
     "crypt",
     "security",
-    "containers",
 )
 
 

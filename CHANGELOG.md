@@ -3,6 +3,22 @@
 Versions follow [Semantic Versioning](https://semver.org). The version is written in
 `pixi.toml`, `pyproject.toml` and `lib/common.sh`.
 
+## 0.6.2
+
+Molo1Takeover, lane M1 started (the ticket stays open).
+
+- Containers are opt-in: the `containers` group is out of the default package groups
+  (`src/adminsys/os/packages.py`), because apptainer has no Debian 13 candidate and a missing
+  package stops the apply before pixi, the firewall, sshd and the gate. The group still exists.
+- `README.md`: new section *Getting ready for host installation* (pinned pixi binary, `git clone`,
+  `pixi install -e py`, ownership and modes, `bin/sys detect`, the declaration copied by `scp` and
+  removed after).
+- Tickets (private spec tree): the findings of the first root plan on MOLO1 are recorded for
+  Htb1Takeover, row 2 of the acceptance rewritten, short tickets `pixi-pin` and
+  `group-members-same-run`.
+- Ran on: MOLO1 (Debian 13) for the read-only survey and one root `asys plan`, run by the owner; no
+  apply yet. `pixi run test` (530 passed) and `lint-py` on the workstation.
+
 ## 0.6.1
 
 - The pixi task `genkey` is an ad-hoc command (`pixi run --manifest-path .genkey/pixi.toml python

@@ -1,4 +1,4 @@
-# adminSys v0.6.1
+# adminSys v0.6.2
 
 *Created: 2026-11-27*
 
@@ -105,6 +105,39 @@ Such a server is not installed from a plain `~/adminSys` clone but from an **Ope
 Space** that ComplexGitSync builds from [.config/asys.cgs](.config/asys.cgs) (adminSys with
 sshKeyGen nested), worked on from an external VS Code. Follow
 [TUTOS/Config-server-Infra-DigitalTwin.md](TUTOS/Config-server-Infra-DigitalTwin.md).
+
+### Getting ready for host installation
+
+`asys apply` runs as root, so a host gets its own copy of adminSys in **`/opt/adminSys`**, owned
+by root and writable by root only. It needs no key and no private repository: the public
+repository over https, and pixi as one root-owned file. Run these on the host, as a login with
+sudo (on MOLO1, the ORX login):
+
+```bash
+# 1. pixi for root: one file, pinned to the version the developer install uses
+sudo curl -fsSL -o /usr/local/bin/pixi \
+  https://github.com/prefix-dev/pixi/releases/download/v0.65.0/pixi-x86_64-unknown-linux-musl
+sudo chmod 755 /usr/local/bin/pixi
+pixi --version                                    # pixi 0.65.0
+
+# 2. adminSys, public, over https, on the branch to run (HT-BETA until it is merged into main)
+sudo git clone --branch HT-BETA https://github.com/flipoyo/adminSys.git /opt/adminSys
+sudo git -C /opt/adminSys log -1 --format=%h      # the commit you meant to run
+
+# 3. the Python environment of asys, then root-only rights on the whole tree
+cd /opt/adminSys
+sudo pixi install -e py                           # builds .pixi/envs/py/bin/asys
+sudo chown -R root:root /opt/adminSys
+sudo chmod -R go-w /opt/adminSys
+
+# 4. check: bin/sys refuses a path that is not root-owned or is writable by group or others
+sudo bin/sys detect
+```
+
+The declaration of the host (`secrets/hosts/<NAME>.toml`) stays in the secrets repository on
+the admin's own machine. Copy it to the host for the run (`scp`), and remove the copy after.
+To move `/opt/adminSys` to a newer commit: `sudo git -C /opt/adminSys pull`, then steps 3 and 4
+again.
 
 ### asys, the declared install of a GATE
 
