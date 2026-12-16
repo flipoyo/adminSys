@@ -1,4 +1,4 @@
-# adminSys v0.5.0
+# adminSys v0.6.0
 
 *Created: 2026-11-27*
 

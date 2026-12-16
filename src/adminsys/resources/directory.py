@@ -73,14 +73,14 @@ class Directory(Resource):
     path: str
     owner: str = "root"
     group: str = "root"
-    mode: str = "0755"
+    mode: str = "0755"  # "" leaves the mode as the account or another tool made it
     acl: tuple[AclEntry, ...] = ()
     quota: Quota | None = None
 
     def __post_init__(self) -> None:
         if not self.path.startswith("/"):
             raise ValueError(f"directory path must be absolute: {self.path!r}")
-        if not _MODE_RE.match(self.mode):
+        if self.mode and not _MODE_RE.match(self.mode):
             raise ValueError(f"invalid mode {self.mode!r}")
 
     def describe(self) -> str:
@@ -128,7 +128,7 @@ class Directory(Resource):
         if owner is None or owner[1] != self.group:
             diff["group"] = owner[1] if owner else ""
         mode = fs.stat_mode(self.path)
-        if mode is None or mode != int(self.mode, 8):
+        if self.mode and (mode is None or mode != int(self.mode, 8)):
             diff["mode"] = "" if mode is None else format(mode, "04o")
         missing = self._acl_missing(host)
         if missing:
@@ -159,13 +159,13 @@ class Directory(Resource):
 
     def plan(self, host: HostProtocol) -> list[Change]:
         label = self.describe()
-        wanted = f"{self.owner}:{self.group} {self.mode}"
+        wanted = f"{self.owner}:{self.group} {self.mode or 'mode as found'}"
         diff = self._diff(host)
         q = shlex.quote(self.path)
         if diff.get("absent"):
             install = (
                 f"install -d -o {shlex.quote(self.owner)} -g {shlex.quote(self.group)} "
-                f"-m {self.mode} {q}"
+                f"{'-m ' + self.mode + ' ' if self.mode else ''}{q}"
             )
             parts = [install]
             if self.acl:
@@ -180,7 +180,7 @@ class Directory(Resource):
             parts.append(f"chown {shlex.quote(self.owner)}:{shlex.quote(self.group)} {q}")
         elif "group" in diff:
             parts.append(f"chgrp {shlex.quote(self.group)} {q}")
-        if diff.keys() & {"mode", "owner", "group"}:
+        if self.mode and diff.keys() & {"mode", "owner", "group"}:
             # re-assert the mode after a chown, which may clear special bits
             parts.append(f"chmod {self.mode} {q}")
         missing = diff.get("acl")

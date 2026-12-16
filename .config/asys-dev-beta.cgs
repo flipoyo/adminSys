@@ -39,7 +39,9 @@
 # The secrets repository (adminSys-secrets, mounted at secrets/): its content is encrypted by
 # git-crypt. Its main is only the seed (fallback_branch) and must exist; after `branch create`
 # the mount takes the derived branch adminSys_HT-BETA. The owner creates it, with a main branch, BEFORE the bootstrap; nobody else
-# creates or pushes it. It is cloned locked: unlock it by hand (docs/04-secrets-git-crypt.md).
+# creates or pushes it. It is cloned locked: `pixi run genkey crypt-add secrets` once, then
+# `pixi run genkey crypt-unlock secrets` and `pixi run genkey crypt-lock`; `git-crypt unlock <keyfile>` is only the
+# way back. The key place is ~/.cgs/.ukey (docs/04-secrets-git-crypt.md).
 # An unlocked clone lives on the admin's own machine only, never on a host. adminSys tracks
 # nothing under secrets/ (.gitignore). Read docs/04-secrets-git-crypt.md first.
 #

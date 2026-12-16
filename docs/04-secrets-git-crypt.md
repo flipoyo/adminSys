@@ -40,14 +40,28 @@ Nobody but the owner creates or pushes this repository.
 ## 3. Mount and unlock
 
 `pixi run cgitsync bootstrap .config/asys-dev-beta.cgs adminSys` clones it at `secrets/`
-(the repository must exist, with `main`, before). It arrives locked. Unlock it by hand:
+(the repository must exist, with `main`, before). It arrives locked. sshKeyGen's `genkey`
+holds the key and does the rest. Once, on your own machine, register the repository's key:
 
 ```bash
-cd secrets && git-crypt unlock /path/to/keyfile
+pixi run genkey crypt-add secrets
 ```
 
-until sshKeyGen's `git-crypt-keys` and `genkey crypt-unlock` do it. `cgitsync status` shows
-the mount as locked or unlocked. Before unlocking, the files are opaque binary blobs.
+`pixi run genkey` is a task of this tree that runs sshKeyGen's CLI from its mount at `.genkey/`.
+It asks for `--email <your login>`, and `--name OWNER/NAME` when the clone has no `origin`
+remote; each command takes `--help`.
+
+Then, each time you work with it:
+
+```bash
+pixi run genkey crypt-unlock secrets
+# ... work ...
+pixi run genkey crypt-lock
+```
+
+Plain `git-crypt unlock /path/to/keyfile` (run inside `secrets/`) stays only as the way back,
+if `genkey` is not available. The key place of the account is `~/.cgs/.ukey`. `cgitsync status`
+shows the mount as locked or unlocked. Before unlocking, the files are opaque binary blobs.
 
 ## 4. Use it
 
@@ -65,7 +79,15 @@ Add this one line to `~/.bashrc` by hand (asys never edits it):
 
 A shell then knows `$HTB1` and `$MOLO1` without `asys` and without the repository unlocked.
 Run `asys hosts env --write` again after the inventory changed. genkey reads the same
-`hosts.toml` and writes the SSH `Host` blocks: **adminSys writes none**.
+`hosts.toml` and writes the SSH `Host` blocks: **adminSys writes none**. To reach a host by
+name, ask genkey for its block, then connect:
+
+```bash
+pixi run genkey create --server molo1 --hosts-file secrets/hosts.toml
+ssh molo1
+```
+
+`$MOLO1` stays the bare address; the login and the port come from the `Host` block.
 
 If `secrets/` is missing, or empty, or `hosts.toml` is absent, or still ciphertext, the
 command refuses in one line and names this document:

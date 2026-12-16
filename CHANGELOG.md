@@ -3,6 +3,26 @@
 Versions follow [Semantic Versioning](https://semver.org). The version is written in
 `pixi.toml`, `pyproject.toml` and `lib/common.sh`.
 
+## 0.6.0
+
+Molo1Takeover, first steps (the ticket stays open; the MOLO1 run, the conformity check and the
+read-only plan of HTB1 are still to do). **Tested on fakes only**: no real host was touched.
+
+- The twin-host role makes `/home/<account>/.cgs` (owner `<account>`, mode left as found) and
+  `/home/<account>/.cgs/.ukey` (`0700`, empty), genkey's place; `/home/<account>/.ukey` is no
+  longer made. No host was applied with the old place, so nothing migrates. A `Directory` with
+  `mode=""` leaves the mode as found (not set, not checked).
+- Documents say `pixi run genkey crypt-add`, `crypt-unlock`, `crypt-lock` for the secrets
+  repository (`git-crypt unlock` with a key file only as the way back) and `pixi run genkey create
+  --server molo1 --hosts-file secrets/hosts.toml` then `ssh molo1`; new pixi task `genkey`.
+- New `docs/06-data-on-a-host.md` (the places of a host, DVC store and cache per twin, no backup
+  in step 1 with its risk, keys and accepted risks; its evidence section waits for the MOLO1 run)
+  and `docs/02` section 11 (levels per twin).
+- Frozen in AdditionalSpecs 8.6, 8.13.2, 8.13.5, 8.15.1 and 8.15.5: the places above, and a
+  declaration of a PUBLIC twin lives in `secrets/hosts/<NAME>.toml`.
+- Ran on: fakes only (`pixi run test`, `lint-py`, `lint`, `sys detect` on the workstation); no
+  real host, `$MOLO1` and `$HTB1` untouched.
+
 ## 0.5.0
 
 The host inventory (ticket `HostInventory`). **Tested on fakes only**: the secrets repository

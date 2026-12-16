@@ -37,7 +37,7 @@ def host_with(family, tmp_path):
 def make_dir(host, r):
     target = host.fs.path(r.path)
     target.mkdir(parents=True, exist_ok=True)
-    target.chmod(int(r.mode, 8))
+    target.chmod(int(r.mode or "0755", 8))
     host.fs._owners[target.as_posix()] = (r.owner, r.group)
 
 

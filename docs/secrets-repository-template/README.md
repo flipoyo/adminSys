@@ -35,6 +35,10 @@ The order matters: a file committed in clear text, even once, stays in history.
 ## Rules
 
 - The key is the secret: lose it and the content is gone.
+- Register the key once with `pixi run genkey crypt-add secrets`, then `pixi run genkey crypt-unlock secrets` to
+  work and `pixi run genkey crypt-lock` when done. `git-crypt unlock <keyfile>` is only the way back.
+  The key place is `~/.cgs/.ukey`.
+- Reach a host with `ssh molo1`, using the `Host` block that genkey writes.
 - An unlocked clone lives on the admin's own machine only, never on a host.
 - Neutral file names and commit messages: git-crypt hides contents, not names.
 - No private SSH key in this repository.

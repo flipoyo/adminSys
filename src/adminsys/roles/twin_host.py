@@ -6,8 +6,8 @@ The places and the groups are AdditionalSpecs.md section 8.13.2 and 8.13.5. In t
    accounts);
 2. /data and /data/twin (root, 0755) and the one-level parent of each private area;
 3. per TWIN (<a> is its account): the groups devx-<a> and usrx-<a>, the account, the private
-   area (a:a, 0750), the public area /data/twin/<a> (a:devx-<a>, 2770, no access for usrx)
-   and the empty hidden folder of the account's home;
+   area (a:a, 0750), the public area /data/twin/<a> (a:devx-<a>, 2770, no access for usrx),
+   the account's .cgs folder (its mode left as found) and the empty .cgs/.ukey folder in it;
 4. per person who holds a level and is not in `orx`: a locked account with no key, no secret
    and no sudo;
 5. per TWIN, the members of devx-<a> and of usrx-<a>, always listed so that a person removed
@@ -46,7 +46,9 @@ DATA_ROOT_MODE = "0755"
 # Directories a level already owns: never made again here with other attributes.
 _LEVEL_PATHS = frozenset(d.path for d in ORX.directories)
 
-# The empty hidden folder of the account's home (AdditionalSpecs.md section 8.6).
+# The account's own .cgs folder and, in it, the empty hidden folder (AdditionalSpecs.md section
+# 8.6). .cgs is made with the account as owner and its mode left alone (D7); only .ukey is 0700.
+CGS_DIR = ".cgs"
 HIDDEN_DIR = ".ukey"
 
 
@@ -95,7 +97,10 @@ class TwinHostRole(Role):
             out.append(User(name=a, shell=TWIN_SHELL))
             out.append(Directory(twin.area, owner=a, group=a, mode=AREA_MODE))
             out.append(Directory(f"{PUBLIC_ROOT}/{a}", owner=a, group=devx, mode=PUBLIC_MODE))
-            out.append(Directory(f"/home/{a}/{HIDDEN_DIR}", owner=a, group=a, mode=PRIVATE_MODE))
+            out.append(Directory(f"/home/{a}/{CGS_DIR}", owner=a, group=a, mode=""))
+            out.append(
+                Directory(f"/home/{a}/{CGS_DIR}/{HIDDEN_DIR}", owner=a, group=a, mode=PRIVATE_MODE)
+            )
 
         logins = list(dict.fromkeys(p.login for p in self.persons))
         for login in logins:

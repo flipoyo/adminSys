@@ -21,7 +21,7 @@ def make_dir(host, r):
     """The directory as the applied command leaves it: a real folder, owner recorded."""
     target = host.fs.path(r.path)
     target.mkdir(parents=True, exist_ok=True)
-    target.chmod(int(r.mode, 8))
+    target.chmod(int(r.mode or "0755", 8))
     host.fs._owners[target.as_posix()] = (r.owner, r.group)
 
 
@@ -117,8 +117,12 @@ def test_order_and_accounts(tmp_path):
     assert (area.owner, area.group, area.mode) == ("aa", "aa", "0750")
     pub = dirs["/data/twin/aa"]
     assert (pub.owner, pub.group, pub.mode) == ("aa", "devx-aa", "2770")
-    uk = dirs["/home/aa/.ukey"]
+    cgs = dirs["/home/aa/.cgs"]
+    assert (cgs.owner, cgs.group) == ("aa", "aa")
+    assert cgs.mode == ""  # D7: the mode of .cgs is left alone
+    uk = dirs["/home/aa/.cgs/.ukey"]
     assert (uk.owner, uk.group, uk.mode) == ("aa", "aa", "0700")
+    assert "/home/aa/.ukey" not in dirs
     assert not [p for p in dirs if p.startswith("/run")]
 
 
@@ -260,9 +264,13 @@ def test_plan_commands(tmp_path, family):
     assert "install -d -o aa -g aa -m 0750 /var/twin/aa" in (
         by_label["directory /var/twin/aa"].command
     )
-    assert "install -d -o aa -g aa -m 0700 /home/aa/.ukey" in (
-        by_label["directory /home/aa/.ukey"].command
+    assert "install -d -o aa -g aa -m 0700 /home/aa/.cgs/.ukey" in (
+        by_label["directory /home/aa/.cgs/.ukey"].command
     )
+    assert "directory /home/aa/.ukey" not in by_label
+    assert by_label["directory /home/aa/.cgs"].command == "install -d -o aa -g aa /home/aa/.cgs"
+    labels = list(by_label)
+    assert labels.index("directory /home/aa/.cgs") < labels.index("directory /home/aa/.cgs/.ukey")
     assert by_label["group devx-aa"].kind == "+"
     assert by_label["members of devx-aa"].command == "gpasswd -a bob devx-aa"
     assert not [label for label in by_label if "/run" in label]

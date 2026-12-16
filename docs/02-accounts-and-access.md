@@ -16,7 +16,7 @@ Commands differ by family; `bin/sys detect` prints your admin group and ssh serv
 | Shell given by `useradd` | `/bin/bash` | `/bin/sh` → always pass `-s /bin/bash` |
 
 Order of work: **1** model → **2** first admin → **3** other users → **4** their keys →
-**5** protect access → **6–7** shared folders and quotas. Sections 8–10 are for later.
+**5** protect access → **6–7** shared folders and quotas. Sections 8–11 are for later.
 
 ## 1. Model
 
@@ -260,6 +260,24 @@ Run it after each arrival or departure, and every few months.
 3. **A second admin account** in the admin group (section 2).
 4. **`PermitRootLogin prohibit-password`** instead of `no`: root may log in over SSH, with
    a key only. A common compromise.
+
+## 11. A twin host: levels per twin
+
+On a GATE host that serves TWINs, three machine levels exist, and DEVX and USRX are **per
+twin**, not per host:
+
+| Level | Group | Holds |
+|---|---|---|
+| ORX | `as-orx` and the admin group | runs the whole host |
+| DEVX | `devx-<account>` | develops that twin only |
+| USRX | `usrx-<account>` | uses that twin only |
+
+Each twin has its own Unix account (example: `ht-synthcase-1`, at most 27 characters) and
+its own pair of groups. Persons are declared by hand and their accounts are created locked:
+they log in by key. A person has **three places** to know: `/var/twin/<account>` (sensitive,
+the account only), `/data/twin/<account>` (development, DEVX only) and
+`/home/<login>/twin/<account>` (the answer they receive). Details and who reads what:
+[06](06-data-on-a-host.md).
 
 ## Checklist: new user
 

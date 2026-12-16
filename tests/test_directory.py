@@ -151,3 +151,13 @@ def test_frozen_and_hashable():
     assert d == Directory("/dat", acl=(AclEntry("user", "a", "rwx"),))
     assert len({d, d}) == 1
     assert d.kind == "directory" and d.describe() == "directory /dat"
+
+
+def test_empty_mode_is_not_set_nor_checked(host):
+    d = Directory("/home/aa/.cgs", owner="aa", group="aa", mode="")
+    (c,) = d.plan(host)
+    assert c.command == "install -d -o aa -g aa /home/aa/.cgs"
+    put_dir(host, "/home/aa/.cgs", mode=0o700, owner=("aa", "aa"))
+    assert d.check(host).present
+    (c,) = d.plan(host)
+    assert c.kind == "="

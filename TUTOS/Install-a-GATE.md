@@ -188,7 +188,8 @@ account, the groups `devx-<account>` and `usrx-<account>`, and these places:
 | `/data/twin/<account>` | the **development** data and the outputs the pipeline publishes | `<account>:devx-<account>`, `2770` | the account and the twin's DEVX; **no USRX access** |
 | `/home/<login>/twin/<account>` | the twin's **answer** to that person | `<login>:<account>`, `2770` | the person; the account writes |
 | `/data`, `/data/twin` | parents only | `root:root`, `0755` | traverse only |
-| `/home/<account>/.ukey` | the private place of the UniversalKey: an **empty** directory | `<account>:<account>`, `0700` | the account |
+| `/home/<account>/.cgs` | the account's own `.cgs` folder | `<account>:<account>`, default mode | the account |
+| `/home/<account>/.cgs/.ukey` | the private place of the UniversalKey: an **empty** directory | `<account>:<account>`, `0700` | the account |
 
 For each person, `/home/<login>` and `/home/<login>/twin` are `<login>:<login>`, `0710`, with an
 ACL giving the twin's account execute only (`u:<account>:--x`) for each twin the person holds,
@@ -201,7 +202,7 @@ or a USRX, mounts at `/var/twin/<account>`; development data and published outpu
 
 The parent of a private area elsewhere than `/var/twin` is made as well (one level, `root`,
 `0755`), unless a level already owns it. Nothing is created in `/run`. adminSys only prepares
-the places; sshKeyGen and atCGS fill `.ukey`, and no key is ever created, read or written by
+the places; sshKeyGen and atCGS fill `~/.cgs/.ukey`, and no key is ever created, read or written by
 `asys`.
 
 ### Persons and logins
@@ -269,7 +270,7 @@ sudo -iu exampletwin
 ```
 
 The TWIN is installed by atCGS **as the TWIN's account**, never by root and never by `asys`.
-`asys` has made the account, its private and public areas and the empty `.ukey` place; nothing
+`asys` has made the account, its private and public areas and the empty `.cgs/.ukey` place; nothing
 more. The `cgitsync` command that installs it belongs to the TWIN's own documentation and is
 not given here.
 
