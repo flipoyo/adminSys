@@ -1,6 +1,6 @@
 [workspace]
 name = "adminsys"
-version = "0.6.0"
+version = "0.6.1"
 license = "Apache-2.0"
 license-file = "LICENSE"
 description = "Administration of Linux-like systems: portable tooling, with the system-dependent part isolated in os/"
@@ -30,8 +30,8 @@ sys = "bash bin/sys"
 detect = "bash bin/sys detect"
 ssh-agent = "bash bin/sys ssh-agent"
 crypt-init = "bash bin/sys crypt-init"
-# genkey is sshKeyGen's CLI, mounted at .genkey (its own pixi project); runs here, in this directory.
-genkey = "pixi run --manifest-path .genkey/pixi.toml genkey"
+# genkey is sshKeyGen's CLI, mounted at .genkey (its own pixi project); runs in the directory you call it from (a nested task would run in .genkey/).
+genkey = "pixi run --manifest-path .genkey/pixi.toml python -m sshKeyGen"
 check-public = "bash bin/sys check-public"
 lint = "bash common/check-syntax.sh"
 # The release script lives in the private .dev mount of the development Operating Space

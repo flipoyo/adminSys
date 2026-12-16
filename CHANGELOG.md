@@ -3,6 +3,18 @@
 Versions follow [Semantic Versioning](https://semver.org). The version is written in
 `pixi.toml`, `pyproject.toml` and `lib/common.sh`.
 
+## 0.6.1
+
+- The pixi task `genkey` is an ad-hoc command (`pixi run --manifest-path .genkey/pixi.toml python
+  -m sshKeyGen`) that keeps the caller directory. As a nested task it ran inside `.genkey/`, so a
+  relative repository such as `secrets` pointed into `.genkey/` and genkey refused it.
+- Tickets and roadmap only (private spec tree): a dependency request for sshKeyGen
+  (`genkey-secret-handling`, rank 1-4), a priority request outside the roadmap
+  (`host-memory-clean-up`), step-2 points on profiles pro and perso in three requests, the short
+  ticket `identity-profiles`, and the roadmap TowardsHTBS updated to match.
+- Ran on: the workstation only (task checked up to genkey's password prompt); no host, `$MOLO1`
+  and `$HTB1` untouched.
+
 ## 0.6.0
 
 Molo1Takeover, first steps (the ticket stays open; the MOLO1 run, the conformity check and the
