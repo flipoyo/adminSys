@@ -3,6 +3,21 @@
 Versions follow [Semantic Versioning](https://semver.org). The version is written in
 `pixi.toml`, `pyproject.toml` and `lib/common.sh`.
 
+## 0.6.3
+
+Molo1Takeover, Gate A: MOLO1 is administered (the ticket stays open; wave B remains).
+
+- First real run of `os/debian`: a Debian 13 host, installed from `/opt/adminSys` (a root
+  `git clone`, pinned pixi), planned, applied (56 changes, no failure) and applied again (`0 to
+  add, 0 to change, 87 unchanged`); a new login by key after `ssh-harden`. Evidence in
+  `docs/06` section 5 (places, modes, the level checks with two test logins).
+- `README.md` status paragraph: the roles have run once on a real Debian host; nothing yet on a
+  container or AlmaLinux, and the group-writable refusal is not shown on a host. `audit.md` row 2
+  updated.
+- Findings 9 to 12 recorded for Htb1Takeover; short ticket `fail2ban-nftables`.
+- Ran on: MOLO1 Debian 13 (owner-run root steps: survey, plan, two applies, test logins); the
+  workstation for `pixi run test` (530 passed) and `lint-py`. Fakes are no longer the only evidence.
+
 ## 0.6.2
 
 Molo1Takeover, lane M1 started (the ticket stays open).

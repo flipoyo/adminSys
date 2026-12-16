@@ -75,12 +75,29 @@ volume. Until it exists, do not treat the host as the only home of data you cann
 
 ## 5. Evidence on $MOLO1
 
-*Placeholder, to be filled from the check run on `$MOLO1` after the apply. Do not invent
-content here.*
+Read on `$MOLO1` (Debian 13) after two `asys apply` runs, the second ending `0 to add, 0 to
+change`. The twin account is `ht-synthcase-1`; the two test logins are throwaway, one DEVX and one
+USRX of that twin. The checks ran with `sudo -u` from the ORX session.
 
-- `ls -l` and `getfacl` of `/var/twin/<account>`, `/data/twin/<account>`,
-  `/home/<login>/twin/<account>`, `/home/<account>/.cgs/.ukey`: **TO FILL**
-- DEVX check (can read and write `/data/twin/<account>`, cannot read `/var/twin/<account>`):
-  **TO FILL**
-- USRX check (receives the answer in its home, cannot read `/data/twin/<account>`):
-  **TO FILL**
+| Place | Owner:group | Mode and ACL |
+|---|---|---|
+| `/var/twin/ht-synthcase-1` | `ht-synthcase-1:ht-synthcase-1` | `0750` |
+| `/data/twin/ht-synthcase-1` | `ht-synthcase-1:devx-ht-synthcase-1` | `2770`, ACL user, group and other only: no `usrx` entry |
+| `/home/ht-synthcase-1/.cgs` | `ht-synthcase-1:ht-synthcase-1` | `0755`, left as found (D7) |
+| `/home/ht-synthcase-1/.cgs/.ukey` | `ht-synthcase-1:ht-synthcase-1` | `0700`, empty; no `/home/ht-synthcase-1/.ukey` |
+| `/home/<login>` and `/home/<login>/twin` of each test login | the login | `0710`, ACL `u:ht-synthcase-1:--x` |
+| `/home/<login>/twin/ht-synthcase-1` | `<login>:ht-synthcase-1` | `2770` |
+
+The homes of the two real persons of the host, not declared, stay `0700`.
+
+| Check | Result |
+|---|---|
+| DEVX writes in `/data/twin/ht-synthcase-1` | succeeds |
+| DEVX reads `/var/twin/ht-synthcase-1` | refused (exit 2) |
+| USRX reads `/data/twin/ht-synthcase-1` | refused (exit 2) |
+| The twin's account writes the answer in the USRX's `twin/ht-synthcase-1` | succeeds; the file is `0664`, owner and group `ht-synthcase-1` |
+
+Services `ufw`, `chrony`, `fail2ban`, `ssh` and `unattended-upgrades` are enabled and active. The
+`ssh-harden` drop-in holds `PasswordAuthentication no`, `KbdInteractiveAuthentication no`,
+`PermitRootLogin no` and `PubkeyAuthentication yes`. Test logins have `/bin/sh` as shell: `useradd`
+was given no `-s`.

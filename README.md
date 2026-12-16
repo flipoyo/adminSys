@@ -1,4 +1,4 @@
-# adminSys v0.6.2
+# adminSys v0.6.3
 
 *Created: 2026-11-27*
 
@@ -162,11 +162,12 @@ and published outputs, no USRX access) and `/home/<login>/twin/<account>` (the t
 that person). Persons' accounts are created locked, with no password, key or sudo: put the
 public key by hand. Removing a person from the file drops them from the twin's groups and keeps
 the account; adminSys removes nothing else, so a host applied with 0.3.0 keeps its old groups
-and directories. The roles are `base`, `build`, `ssh-harden`, `gate` and `twin-host`. Status: they exist and are
-tested **on fake machines only**. No container engine was available, so nothing has run on a
-container or a real server, "run twice, nothing changes" is shown on fakes only, parity with
-`bin/sys base` is not proven on any family, Debian has only run on fakes, and the root-owned
-`/opt/adminSys` path has never run as root. The roles do not reproduce the system upgrade, the
+and directories. The roles are `base`, `build`, `ssh-harden`, `gate` and `twin-host`. Status: they are
+tested on fake machines, and since 0.6.3 they have run once on a real machine: a Debian 13 host
+installed from `/opt/adminSys`, two `asys apply` runs, the second changing nothing (the evidence
+is in `docs/06`, section 5). No container engine was available, so nothing has run on a container,
+nothing has run on an AlmaLinux host, parity with `bin/sys base` is not proven on any family, and
+the refusal of a group-writable `/opt/adminSys` has not been shown on a real host. The roles do not reproduce the system upgrade, the
 package index refresh, the extra repositories, the intrusion-guard jail file, skipping a missing
 package (a missing package fails the apply) or `--undo`. Try them on a spare machine first.
 
