@@ -3,6 +3,20 @@
 Versions follow [Semantic Versioning](https://semver.org). The version is written in
 `pixi.toml`, `pyproject.toml` and `lib/common.sh`.
 
+## 0.6.4
+
+Molo1Takeover closed (Gate B); G4 was reached on 2026-12-16 with 0.6.3. Specs and tickets only.
+
+- ht-synthcase-1 leaves the plan: `synthcase-readiness` is a new roadmap task to allocate (short
+  ticket), and the dependency ticket synthcase-molo1-cgs stays in `dependencies/` until it is done.
+  Lane C1, row 9 and the `genkey where` check go with it.
+- The four spec lines that named `AsPackageFinal` (CLAUDE.md, `.localSpec/AGENT.md`, AdditionalSpecs
+  section 1, `audit.md` row 3) now cite Molo1Takeover (archived).
+- Molo1Takeover archived with its deep copy; the roadmap TowardsHTBS updated (G4 date, Htb1Takeover
+  ready, open points 7 and 18); Htb1Takeover starts with the read-only plan of HTB1 (lane H0).
+- Open, accepted by the owner: `fail2ban-nftables` and the `/bin/sh` shell of the test logins.
+- Ran on: nothing new (MOLO1 Debian 13, owner-run, as in 0.6.3); the workstation for the gates.
+
 ## 0.6.3
 
 Molo1Takeover, Gate A: MOLO1 is administered (the ticket stays open; wave B remains).
