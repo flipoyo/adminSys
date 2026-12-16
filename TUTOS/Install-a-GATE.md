@@ -2,12 +2,14 @@
 
 *Created: 2026-12-08*
 
-> **Status of this page.** Checked against the code of adminSys 0.3.0 (the commands, the
-> keys of the GATE TOML, the five roles, the exit codes, the install steps). **Everything
-> here is tested on fake machines only.** No container engine exists on the development
-> workstation, so nothing has run on a container or on a real machine; the root-owned
-> `/opt/adminSys` path of `bin/sys` has never run as root; Debian has only run on fakes.
-> The places marked **Not yet verified** are the ones to check on the first GATE.
+> **Status of this page.** Checked against the code of adminSys 0.6.5 (the commands, the keys of
+> the GATE TOML, the roles, the exit codes, the install steps). **What has run on a real machine:**
+> one Debian 13 host (MOLO1), three `asys apply` runs on three versions (0.6.2 made 56 changes;
+> 0.6.3 and 0.6.5 changed nothing), installed as Step 2 says, with a login by key after
+> `ssh-harden`. **What has not run:** AlmaLinux and RHEL (dnf, firewalld, the extra repositories
+> for fail2ban and git-crypt, SELinux, sshd), a container, and the refusal of `bin/sys` for a
+> group-writable `/opt/adminSys` on a host (tested on fakes only). The places marked **Not yet
+> verified** are the ones still to check on the first AlmaLinux GATE.
 
 ## Abstract — read this first
 
@@ -54,19 +56,13 @@ bash bootstrap: it needs nothing but git, and installs what the next steps need.
 ## Step 2. adminSys in a root-owned place
 
 `asys apply` runs as root, so it must not run code the admin's own account can write. The GATE
-install puts adminSys in **`/opt/adminSys`**, owned by root, from
-[`.config/asys.cgs`](../.config/asys.cgs). The steps, as the header of that file gives them:
-
-```bash
-# as root, with the CGS home at /opt, so adminSys lands in /opt/adminSys
-sudo cgitsync bootstrap .config/asys.cgs <name>
-sudo chown -R root:root /opt/adminSys          # sshKeyGen is inside it
-sudo chmod -R go-w /opt/adminSys
-cd /opt/adminSys && sudo pixi install -e py    # builds .pixi/envs/py/bin/asys
-```
-
-The developer's file, `.config/asys-dev-beta.cgs`, is not for a GATE. The admin's own clone is
-for `plan` and for development, never for `apply`.
+install puts adminSys in **`/opt/adminSys`**, owned by root. The one authoritative recipe, proven
+on MOLO1, is the README section
+[*Getting ready for host installation*](../README.md#getting-ready-for-host-installation): a pinned
+root `pixi` binary, a plain `git clone` of the public repository over https, `pixi install -e py`,
+`chown -R root:root` and `chmod -R go-w`, then `sudo bin/sys detect`. The host has no `cgitsync`,
+so no `cgitsync bootstrap` runs there. The developer's file `.config/asys-dev-beta.cgs` is for
+development, never for `apply`.
 
 Root's `PATH` does not find `asys`, so on the GATE use the thin front `bin/sys`. As root it
 runs only `/opt/adminSys/.pixi/envs/py/bin/asys` (or the folder named by
@@ -78,8 +74,9 @@ cd /opt/adminSys
 sudo bin/sys apply gate-example.toml
 ```
 
-**Not yet verified:** the sequence above has not been run on a machine; in particular that
-`pixi install -e py` run as root leaves a tree that the check of `bin/sys` accepts.
+**Ran on MOLO1 (Debian 13):** the install of the README section, then `sudo bin/sys apply` three
+times. **Not yet verified:** the same install on AlmaLinux, and the refusal of a group-writable
+path of `/opt/adminSys` on a host.
 
 ## Step 3. Declare the GATE
 
@@ -255,9 +252,11 @@ nothing. Nothing runs when the plan holds a refusal.
 `asys detect` prints what `bin/sys detect` prints; `asys --help` and `asys --version` do as
 named. `--root PATH` points the reads at another root directory and exists for tests.
 
-**Not yet verified:** no `apply` has run on a machine or a container, and so no second run has
-been seen to change nothing on a real system. Read the plan, apply on
-a spare machine first, and keep a second ssh session open.
+**Ran on MOLO1 (Debian 13):** the first `apply` made 56 changes with no failure, a new ssh session
+by key logged in after `ssh-harden`, and the second and third applies (0.6.3, 0.6.5) ended
+`applied 0 change(s)`, one of them after a package installed by hand became declared. **Not yet
+verified:** any `apply` on AlmaLinux or RHEL. Read the plan, keep a second ssh session open, and
+apply on a spare machine first.
 
 ## Step 6. The TWINs
 
@@ -313,6 +312,7 @@ Typical cases:
   (Step 2); as a user run `pixi install -e py` in the clone.
 - **`unknown command`**, exit 2, from `bin/sys`: a typo; `bin/sys help`.
 
-**Not yet verified:** the wording of the messages comes from the code and its tests with fake
-machines, not from a run on a server. A missing package fails the apply of `base` or `build`
+**Partly verified:** the wording of the messages comes from the code and its tests with fake
+machines, and the run on MOLO1 (Debian 13) showed none of them; those of an AlmaLinux host are
+unseen. A missing package fails the apply of `base` or `build`
 (see Step 3): refresh the index, enable the extra repositories, then run again.

@@ -3,6 +3,22 @@
 Versions follow [Semantic Versioning](https://semver.org). The version is written in
 `pixi.toml`, `pyproject.toml` and `lib/common.sh`.
 
+## 0.6.6
+
+Documentation only: what MOLO1 settled, so the next hosts do not stall on it.
+
+- `TUTOS/Install-a-GATE.md`: the status block and the three *Not yet verified* blocks now say what
+  ran on MOLO1 (Debian 13, three applies, the second and third changing nothing) and what has not
+  (AlmaLinux and RHEL, the group-writable refusal on a host). Step 2 points to the README section
+  *Getting ready for host installation* as the one recipe (pinned pixi, public https clone, no
+  cgitsync bootstrap on the host).
+- `README.md` status paragraph: the third apply (0.6.5, 0 changes) and that nothing has run on
+  AlmaLinux yet.
+- Private spec tree: Htb1Takeover has a *Proved on MOLO1* section (recipe, findings, what is not
+  proven, the acceptance that remains).
+- Ran on: MOLO1 Debian 13 by the owner for the third apply (0.6.5: `= package nftables`, applied 0
+  changes); the workstation for the gates. No code changed.
+
 ## 0.6.5
 
 The closing release of Molo1Takeover (with 0.6.4's closing): the fail2ban finding is fixed.
