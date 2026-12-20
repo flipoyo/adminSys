@@ -3,6 +3,24 @@
 Versions follow [Semantic Versioning](https://semver.org). The version is written in
 `pixi.toml`, `pyproject.toml` and `lib/common.sh`.
 
+## 0.6.7
+
+Tickets and roadmap only, no script or document of the admin changed: the roadmap TowardsHTBS is
+readable again (plan RoadmapReadability, archived).
+
+- Private spec tree, `Roadmap/TowardsHTBS_Roadmap.md`: section 3 is one short table per Operating
+  Space (ht-synthcase-1, adminSys, HTBS, HTAS, cawaqsviz, cawaqs, sshKeyGen, atCGS,
+  ComplexGitSync), each row with its kind (`plan`, `short`, `request`, `own`, `check`), a status
+  of `done`, `ready` or `waiting`, and one name per ticket. 7,756 words became 3,791; no table cell
+  is over 160 characters; section numbers 1 to 7 and the open-point numbers are unchanged.
+- New `Roadmap/TowardsHTBS_Log.md`: the history, the settled points, the done tickets and every
+  removed passage in its old words, with the line-by-line check of the move in its section 5.
+- `DevTickets/README.md`: the five kinds, the one-name rule after a transfer, the Log.
+- Roadmap: a short section at the top, *Next up*, one line per role (ORX, DEV1 to DEV4): what to do
+  now, what comes then, what is not yet, the state of 2026-12-20 read from sections 3, 4 and 7.
+- Ran on: the workstation only (a script comparing the 454 lines of the old roadmap with the new
+  roadmap and the Log; five replaced headings). No host touched.
+
 ## 0.6.6
 
 Documentation only: what MOLO1 settled, so the next hosts do not stall on it.
