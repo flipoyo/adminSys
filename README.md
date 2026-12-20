@@ -1,4 +1,4 @@
-# adminSys v0.6.7
+# adminSys v0.6.8
 
 *Created: 2026-11-27*
 
@@ -83,12 +83,14 @@ uses `github.com` instead of the alias) or the
 ```bash
 # 3.6  set the machine up (run in this order)
 sudo bin/sys base                    # base tooling, firewall, fail2ban, automatic security updates
-sudo bin/sys base --with build       # optional: + gcc, gfortran, flex, bison, make
+sudo bin/sys base --with build       # optional, only for a project built outside pixi (a twin builds in its own pixi environment): + gcc, gfortran, flex, bison, make
 sudo bin/sys update --all            # the equivalent of apt update && apt upgrade, on any family
 bin/sys ssh-agent                    # one ssh-agent per user (passphrase asked once)
 sudo bin/sys ssh-harden              # key-only SSH, no root login: ONLY once every user has a key
 bin/sys crypt-init                   # git-crypt for secrets/ (optional)
 ```
+
+**To run, not ran:** `--with build` (and the role `build` on MOLO1, see [Install a GATE](TUTOS/Install-a-GATE.md)) has not been run on a host for this purpose; the owner runs it.
 
 `ssh-harden` locks out anyone without a key: keep your session open and test a second login
 before closing it ([02, section 5](docs/02-accounts-and-access.md)).

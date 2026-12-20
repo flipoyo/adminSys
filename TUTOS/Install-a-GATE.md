@@ -152,7 +152,7 @@ does not exist is a usage error (exit 2). The five roles, as the code does them:
 | Role | Does |
 |---|---|
 | `base` | the packages of the default groups of `packages.ini`, except `containers`, which is opt-in for `asys` (and `with_groups`), `pixi`, then the firewall service, the rule opening ssh, time sync, the intrusion guard (on Debian with `nftables`, which fail2ban bans through) and automatic security updates. It never touches the ssh service. |
-| `build` | the compiler packages (group `build`, and `autotools` on request). Packages only. |
+| `build` | the compiler packages (group `build`, and `autotools` on request). Packages only. For a project installed outside pixi: a twin builds its compiled code in the pixi environment of the project that declares it, never with the host's compilers, and a GATE host needs only what `base` installs. Until the twin builds through cawaqs's pixi on both hosts, `build` is also the safety net of MOLO1 and HTB1 (declared on both) and is then dropped from both declarations after GD (2027-01-06); the packages stay installed, because `asys` removes nothing (AdditionalSpecs section 8.13.5). |
 | `ssh-harden` | four sshd settings in a first-read drop-in: no password, no keyboard-interactive, no root login, public keys on. Under the lockout guard, which checks every login account (stricter than the bash command, which checks only the invoking user). |
 | `gate` | the ORX groups and directories, **plus** the TWIN places: it includes `twin-host`. |
 | `twin-host` | for each `[[twin]]` the places below. Usable alone. |
@@ -311,6 +311,15 @@ Typical cases:
   install of `/opt/adminSys` is missing or one of its folders is writable by another account
   (Step 2); as a user run `pixi install -e py` in the clone.
 - **`unknown command`**, exit 2, from `bin/sys`: a typo; `bin/sys help`.
+
+**To run, not ran (safety net of MOLO1, section 8.13.5):** the owner runs these on MOLO1; nothing
+below has been run. In the owner's secrets repository, add `"build"` to the `roles` list of
+MOLO1's declaration (`roles = ["base", "ssh-harden", "gate", "build"]`; the declaration is the
+owner's, this guide only states the edit). Then `asys plan` (only `+ package` or `= package`
+lines of group `build` are expected), `asys apply`, and `asys apply` again, which must end
+`0 to add, 0 to change`. Then, as the twin's account `ht-synthcase-1`: `gcc --version`,
+`gfortran --version`, `make --version`, `bison --version`, `flex --version`; those five
+versions are the evidence.
 
 **Partly verified:** the wording of the messages comes from the code and its tests with fake
 machines, and the run on MOLO1 (Debian 13) showed none of them; those of an AlmaLinux host are

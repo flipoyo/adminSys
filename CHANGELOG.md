@@ -3,6 +3,30 @@
 Versions follow [Semantic Versioning](https://semver.org). The version is written in
 `pixi.toml`, `pyproject.toml` and `lib/common.sh`.
 
+## 0.6.8
+
+CawaqsToolchain, wave 0 and lanes T and M: the rule that a twin builds with its own pixi
+toolchain, and the `build` role kept as the safety net of MOLO1 and HTB1 until then. Spec, two
+documents and one test; no script and no code changed.
+
+- Private spec tree, `AdditionalSpecs.md` 8.13.2 and 8.13.5, and `digest.md` (two lines): a twin
+  builds its compiled code in the pixi environment of the project that declares it
+  (`pixi run -m <path> <task>`, conda-forge toolchain, never the host's compilers); a GATE host
+  needs only what `base` installs; `build` is for a project installed outside pixi and, until the
+  twin builds through cawaqs's pixi on both hosts, the safety net of MOLO1 and HTB1. It is then
+  dropped from both declarations after GD, and the packages stay installed (`asys` removes
+  nothing).
+- `TUTOS/Install-a-GATE.md`: the `build` row of the roles table says when it is needed; a block
+  *To run, not ran* gives the owner the edit of MOLO1's declaration and the commands.
+- `README.md`: the `--with build` line says it is only for a project built outside pixi.
+- `tests/test_role_build.py`: on each family, the group `build` installs gcc, gfortran, make,
+  bison and flex, and the test fails if one package is dropped (Debian: gcc, gfortran, make,
+  bison, flex; RHEL: gcc, gcc-gfortran, make, bison, flex).
+- Ran on: the workstation only (533 passed, 7 skipped; lint-py clean). **Not run on any host:**
+  rows 3 and 4 of the ticket (`build` declared on MOLO1, `plan`, two `apply`, and the five
+  `--version` as the twin's account) are the owner's to run; no family was exercised on a
+  machine.
+
 ## 0.6.7
 
 Tickets and roadmap only, no script or document of the admin changed: the roadmap TowardsHTBS is

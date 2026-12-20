@@ -62,3 +62,32 @@ def test_plan_and_second_plan_empty(tmp_path):
         host.runner.set_state(host.os.pkg_installed_cmd(c.label.split()[1]), 0)
     totals = build_plan(host, [Build()]).totals()
     assert (totals.add, totals.change) == (0, 0)
+
+
+TOOLCHAIN = {
+    "Debian": {
+        "gcc": "gcc",
+        "gfortran": "gfortran",
+        "make": "make",
+        "bison": "bison",
+        "flex": "flex",
+    },
+    "Rhel": {
+        "gcc": "gcc",
+        "gfortran": "gcc-gfortran",
+        "make": "make",
+        "bison": "bison",
+        "flex": "flex",
+    },
+}
+
+
+@pytest.mark.parametrize("family", [Rhel, Debian])
+def test_build_group_provides_cawaqs_toolchain(family, tmp_path):
+    """AdditionalSpecs 8.13.5 (ticket CawaqsToolchain, row 5): gcc, gfortran, make, bison
+    and flex each come from an installed package of the group build, per family."""
+    host = host_of(family(), tmp_path)
+    names = [r.name for r in Build().resources(host)]
+    for command, package in TOOLCHAIN[family.__name__].items():
+        assert package in host.os.packages("build"), command
+        assert package in names, command
