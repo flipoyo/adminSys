@@ -70,7 +70,7 @@ class TreeAcl(Resource):
         return target.is_dir() and not target.is_symlink()
 
     def _in_order(self, host: HostProtocol, p: str, is_dir: bool) -> bool:
-        res = host.runner.query(f"getfacl -p -c {shlex.quote(p)}")
+        res = host.runner.query(f"getfacl -P -p -c {shlex.quote(p)}")
         have: dict[tuple[bool, str, str], str] = {}
         if res.returncode == 0:
             have, _ = _parse(res.stdout)
@@ -87,12 +87,17 @@ class TreeAcl(Resource):
         return True
 
     def _clean(self, host: HostProtocol, p: str) -> bool:
-        res = host.runner.query(f"getfacl -p -c {shlex.quote(p)}")
+        res = host.runner.query(f"getfacl -P -p -c {shlex.quote(p)}")
         if res.returncode != 0:
             return True
         return not _parse(res.stdout)[1]
 
+    def _is_link(self, host: HostProtocol, p: str) -> bool:
+        return host.fs.path(p).is_symlink()
+
     def _subtree_ok(self, host: HostProtocol, p: str, level: int) -> bool:
+        if self._is_link(host, p):  # a symbolic link is never followed nor changed
+            return True
         is_dir = self._is_dir(host, p)
         if not self._in_order(host, p, is_dir):
             return False
@@ -104,11 +109,13 @@ class TreeAcl(Resource):
 
     def _out_of_order(self, host: HostProtocol) -> list[tuple[str, str]]:
         """(first-level path, "acl" or "clear") of every entry to fix."""
-        if not host.fs.exists(self.path):
+        if not host.fs.exists(self.path) or self._is_link(host, self.path):
             return []
         out: list[tuple[str, str]] = []
         for name in host.fs.listdir(self.path):
             p = f"{self.path.rstrip('/')}/{name}"
+            if self._is_link(host, p):
+                continue
             if name in self.exclude:
                 if not self._clean(host, p):
                     out.append((p, "clear"))
@@ -125,12 +132,14 @@ class TreeAcl(Resource):
     def _command(self, p: str, how: str, host: HostProtocol) -> str:
         q = shlex.quote(p)
         if how == "clear":
-            return f"setfacl -R -b {q}"
+            return f"setfacl -R -P -b {q}"
         parts: list[str] = []
         if self.entries:
-            parts.append(f"setfacl -R -m {shlex.quote(_setfacl_spec(self.entries))} {q}")
+            parts.append(f"setfacl -R -P -m {shlex.quote(_setfacl_spec(self.entries))} {q}")
         if self.default_entries and self._is_dir(host, p):
-            parts.append(f"setfacl -R -d -m {shlex.quote(_setfacl_spec(self.default_entries))} {q}")
+            parts.append(
+                f"setfacl -R -P -d -m {shlex.quote(_setfacl_spec(self.default_entries))} {q}"
+            )
         return " ; ".join(parts)
 
     def plan(self, host: HostProtocol) -> list[Change]:
