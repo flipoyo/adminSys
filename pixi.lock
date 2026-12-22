@@ -390,8 +390,8 @@ packages:
   timestamp: 1770939786096
 - pypi: ./
   name: adminsys
-  version: 0.6.8
-  sha256: 853c403e05eec650097ee2fb35b3bf0ca12aa7bb0d42b7a2b083a22b29c49fb0
+  version: 0.7.0
+  sha256: 19f2f0ae486d60b3f824eed41ab7403e184bfe5480848a172c421c2b7f3d08f7
   requires_python: '>=3.11,<3.14'
 - conda: https://conda.anaconda.org/conda-forge/linux-64/bzip2-1.0.8-hda65f42_10.conda
   sha256: 1a0d382c515ebf55f8ee1f38c8b81bc95af5c2acc42ad53b66bc5df932032f96

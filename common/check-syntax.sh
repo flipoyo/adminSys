@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-mapfile -t SCRIPTS < <(find bin lib common os -type f \( -name '*.sh' -o -name sys \) | sort)
+mapfile -t SCRIPTS < <(find bin lib common os share/tw -type f \( -name '*.sh' -o -name sys -o -path 'share/tw/*' \) | sort)
 rc=0
 for f in "${SCRIPTS[@]}"; do
   bash -n "$f" || { echo "syntax error: $f" >&2; rc=1; }

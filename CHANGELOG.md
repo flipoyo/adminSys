@@ -3,6 +3,48 @@
 Versions follow [Semantic Versioning](https://semver.org). The version is written in
 `pixi.toml`, `pyproject.toml` and `lib/common.sh`.
 
+## 0.7.0
+
+AccessProfiles, waves F0, A and B: the host-wide profiles `as-orx`, `as-devx` and `as-usrx`, the
+twins' ACLs, `tw-connect` and `tw-serve` installed by `asys`, and four new verbs. **Breaking:** a
+declaration with `[[person]]` is refused. The documents follow in the same version (see the
+*Documents* bullet).
+
+- **Declaration.** `[host]` reads `orx`, `devx` and `usrx`, three lists of logins; a login is
+  written once, in its highest profile, and the cascade is derived (an ORX login is in all three
+  profiles, a DEVX login in two). `[[person]]` is refused with its reason, as `[gate] level` is.
+  A login or an account starting with `as-` (and `devx-`, `usrx-`) is reserved and refused.
+- **Profiles.** `asys users` makes the three profiles as locked users with their own group and a
+  `0700` home, the logins, the members of every group, and the per-twin groups `devx-<account>`
+  (the account and DEVX) and `usrx-<account>` (USRX). The twin's own group never holds a human
+  login. ACLs are set before any member is removed. Every login gets
+  `/home/<login>/twin/<account>` for every twin.
+- **ACLs.** New resource `TreeAcl` (the ACL of a directory's content to a depth, secret folders
+  excluded, symbolic links never followed) and new resource `File` (a file written only after a
+  check command, `visudo -cf` for the sudoers rule). A twin's home, `/var/twin`, `/data/twin` and
+  `/var/lib/twin-keys` get the ACLs and modes of AdditionalSpecs 8.16; USRX never reads `/data`.
+- **tw-connect.** `share/tw/tw-connect` and `share/tw/tw-serve` and
+  `/etc/sudoers.d/tw-connect` are installed by the new role `tw-connect`, which `gate` lists after
+  `twin-host`. `tw-connect <TW> [<i>] [dev <str>]` reaches the account `ht-<TW>-<i>`, or `ht-<TW>`
+  with no generation; a profile runs only `tw-serve`, through sudo.
+- **Verbs.** `asys users`, `asys system`, `asys rebuild host` and `rebuild twin`, each printing its
+  plan, asking, then applying; `asys twin-ready` is read-only and reports the ORX, DEVX and USRX
+  sides of each twin, with exit code 4 when a twin is not ready. `bin/sys` still forwards only
+  `plan` and `apply`.
+- **Lint.** `pixi run lint` now reaches `share/tw`.
+- Private spec tree: AdditionalSpecs 8.16 is new, 8.2, 8.6 and 8.13 are amended (8.13.7 D1, D5
+  and D6 are marked superseded), and the digest holds one line per new rule.
+- **Documents (wave B).** The README opens with the four commands and a table of what ORX, DEVX
+  and USRX each run and get, and says once how to run them (the root-owned `asys`, since `bin/sys`
+  forwards only `plan` and `apply`). New `TUTOS/Groups-logins-ACL.md` (profiles, groups, ACLs,
+  `tw-connect`) and `TUTOS/Host-security-levels.md` (the levels of a host; the hardening is
+  proposed, not applied). `TUTOS/Install-a-GATE.md`, `TUTOS/Config-server-Infra-DigitalTwin.md`,
+  `docs/02` and `docs/06` follow the profiles; the throwaway test logins are gone.
+- Ran on: the workstation only, on fakes (650 passed, 7 skipped; lint-py and fmt-check clean).
+  **Not run on any host:** no apply on MOLO1, no `getfacl`, no `visudo`, no `sudo -l`, no
+  `tw-connect` or `twin-ready` on a real machine. The closure row (a fresh plan on MOLO1 ends
+  `0 to add, 0 to change`) and the recipe renaming it needs are the owner's.
+
 ## 0.6.8
 
 CawaqsToolchain, wave 0 and lanes T and M: the rule that a twin builds with its own pixi

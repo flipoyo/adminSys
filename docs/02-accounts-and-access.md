@@ -190,6 +190,9 @@ getfacl /data/shared
 sudo -u alice bash -c 'touch /data/shared/t && rm /data/shared/t' && echo "alice can write"
 ```
 
+On a twin host, the folders of the twins are not made by hand: `asys users` sets their ACLs
+from the profiles ([section 11](#11-a-twin-host-profiles-for-the-whole-host)).
+
 With a default ACL the **umask is ignored**, so group members can write each other's files
 without any umask setting. Never open all of `/var` to a group (system files, private data
 of services): create `/var/opx` the same way. `setfacl` comes from the `acl` package
@@ -261,27 +264,33 @@ Run it after each arrival or departure, and every few months.
 4. **`PermitRootLogin prohibit-password`** instead of `no`: root may log in over SSH, with
    a key only. A common compromise.
 
-## 11. A twin host: levels per twin
+## 11. A twin host: profiles for the whole host
 
-On a GATE host that serves TWINs, three machine levels exist, and DEVX and USRX are **per
-twin**, not per host:
+On a GATE host that serves twins, the three machine levels are held for the **whole host**,
+through three locked profile users, `as-orx`, `as-devx` and `as-usrx`. Each login is written
+once, in its highest profile, in the declaration (`[host] orx`, `devx`, `usrx`); the cascade
+(an ORX is also DEVX and USRX) is derived, not written.
 
-| Level | Group | Holds |
+| Level | Profile | Holds |
 |---|---|---|
 | ORX | `as-orx` and the admin group | runs the whole host |
-| DEVX | `devx-<account>` | develops that twin only |
-| USRX | `usrx-<account>` | uses that twin only |
+| DEVX | `as-devx` | develops the twins of the host |
+| USRX | `as-usrx` | uses the twins of the host |
 
-Each twin has its own Unix account (example: `ht-synthcase-1`, at most 27 characters) and
-its own pair of groups. Persons are declared by hand and their accounts are created locked:
-they log in by key. A person has **three places** to know: `/var/twin/<account>` (sensitive,
-the account only), `/data/twin/<account>` (development, DEVX only) and
-`/home/<login>/twin/<account>` (the answer they receive). Details and who reads what:
+Each twin has its own Unix account (`ht-$TW-$i`, or `ht-$TW` for the latest generation, at most
+27 characters). The per-twin groups `devx-<account>` and `usrx-<account>` are derived by
+`asys users` from the profiles; nobody writes them. The profiles are locked and nobody logs in
+as one; a login is created locked, and logs in by key. A login or account starting with `as-`
+is refused, and so is a `[[person]]` table (the old per-twin declaration). A login has **three
+places** to know: `/var/twin/<account>` (sensitive, the account only), `/data/twin/<account>`
+(development, DEVX) and `/home/<login>/twin/<account>` (the answer it receives; USRX never reads
+`/data`). The rules are in `AdditionalSpecs.md` section 8.16, the tutorial in
+[TUTOS/Groups-logins-ACL.md](../TUTOS/Groups-logins-ACL.md), and who reads what in
 [06](06-data-on-a-host.md).
 
 ## Checklist: new user
 
-1. `useradd -m -s /bin/bash` (`-G <admin-group>` for an admin), temporary `passwd` + `passwd -e`, `id` to check
+1. On a twin host: give the login a profile in `[host]` of the declaration (`orx`, `devx` or `usrx`), then `asys users GATE.toml`; otherwise `useradd -m -s /bin/bash` (`-G <admin-group>` for an admin), temporary `passwd` + `passwd -e`, `id` to check
 2. `usermod -aG` team group (and `ssh-users` if you use `AllowGroups`)
 3. They run `ssh-copy-id` and test key login (`IdentitiesOnly=yes`); admins also test `sudo whoami`
 4. Quota set on `/home`
@@ -290,5 +299,7 @@ the account only), `/data/twin/<account>` (development, DEVX only) and
 
 ## Checklist: departure
 
+On a twin host, first remove the login from the lists of `[host]` and run `asys users GATE.toml`
+(it drops the login from the profile and the twin groups; it keeps the account). Then
 `chage -E 0` → nologin → empty `authorized_keys` → end sessions → `find -user` → archive →
 revoke keys elsewhere → `userdel -r` after retention.

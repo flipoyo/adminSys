@@ -172,8 +172,11 @@ that hosts TWINs is a **GATE**: it is also declared in a TOML file kept in a pri
 repository of GATEs, planned with `bin/sys plan` and applied with `sudo bin/sys apply` **on the
 GATE itself** (the front of `asys`), from a root-owned `/opt/adminSys` rather than from this
 Operating Space; its TWINs are then installed by atCGS as each TWIN's account. The levels
-ORX (the whole host), DEVX and USRX (one twin each) come from that TOML. All of it, and what to do when a step fails, is in
-[Install-a-GATE.md](Install-a-GATE.md). That path has not yet been run as root on a real
+ORX, DEVX and USRX are held for the whole host, as the profiles `as-orx`, `as-devx` and
+`as-usrx`, and come from `[host]` in that TOML. The four commands that bring the host to it
+(`asys users`, `asys system`, `asys rebuild`, `asys twin-ready`), and what to do when a step
+fails, are in [Install-a-GATE.md](Install-a-GATE.md); the profiles in
+[Groups-logins-ACL.md](Groups-logins-ACL.md). That path has not yet been run as root on a real
 server.
 
 ## Keeping the server up to date
