@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from adminsys.levels import DEVX, GROUP_MAX, ORX, USRX, Level, get_level, twin_group
+from adminsys.levels import DEVX, GROUP_MAX, ORX, USRX, Level, get_level, profile_group, twin_group
 from adminsys.resources.account import Group
 from adminsys.resources.directory import Directory
 from fakes import FakeOsFamily
@@ -79,3 +79,12 @@ def test_orx_resources() -> None:
 def test_levels_are_frozen() -> None:
     with pytest.raises(AttributeError):
         ORX.name = "DEVX"  # type: ignore[misc]
+
+
+def test_profile_group() -> None:
+    from adminsys.gate.schema import PROFILE_NAMES
+
+    assert [profile_group(n) for n in ("ORX", "DEVX", "USRX")] == list(PROFILE_NAMES)
+    for bad in ("DEV", "", "orx", None):
+        with pytest.raises(ValueError):
+            profile_group(bad)  # type: ignore[arg-type]

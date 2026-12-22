@@ -93,6 +93,20 @@ def twin_group(level: str, account: str) -> str:
     return name
 
 
+_PROFILE = {"ORX": "as-orx", "DEVX": "as-devx", "USRX": "as-usrx"}
+
+
+def profile_group(level: str) -> str:
+    """Return the host-wide profile group of a level: as-orx, as-devx or as-usrx.
+
+    ValueError for any other value.
+    """
+    try:
+        return _PROFILE[level]
+    except (KeyError, TypeError):
+        raise ValueError(f"no profile for level {level!r}: expected ORX, DEVX or USRX") from None
+
+
 def get_level(name: str) -> Level:
     """Return the level called name ("ORX", "DEVX" or "USRX"); ValueError otherwise."""
     try:

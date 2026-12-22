@@ -3,15 +3,24 @@ from __future__ import annotations
 import pytest
 
 from adminsys.core.errors import GateError
-from adminsys.gate.schema import ACCOUNT_MAX, Gate, Person, Twin, validate
+from adminsys.gate.schema import (
+    ACCOUNT_MAX,
+    PERSON_REFUSAL,
+    PROFILE_NAMES,
+    RESERVED_PREFIXES,
+    Gate,
+    Profiles,
+    Twin,
+    is_reserved,
+    validate,
+)
 
 GOOD = {
     "gate": {"name": "fakegate1", "roles": ["base", "gate"]},
-    "host": {"orx": ["alice"]},
+    "host": {"orx": ["alice"], "devx": ["bob"], "usrx": ["carol"]},
     "twin": [
         {"cgs": "example:fake/Twin:fake.cgs", "account": "faketwin", "area": "/srv/twins/fake"}
     ],
-    "person": [{"login": "bob", "twin": "faketwin", "level": "DEVX"}],
 }
 
 
@@ -21,13 +30,15 @@ def test_valid():
     assert g.name == "fakegate1" and g.orx == ("alice",)
     assert g.roles == ("base", "gate")
     assert g.twins == (Twin("example:fake/Twin:fake.cgs", "faketwin", "/srv/twins/fake"),)
-    assert g.persons == (Person("bob", "faketwin", "DEVX"),)
+    assert g.profiles == Profiles(
+        orx=("alice",), devx=("alice", "bob"), usrx=("alice", "bob", "carol")
+    )
     assert not hasattr(g, "level")
 
 
 def test_minimal_defaults():
     g = validate({"gate": {"name": "g"}})
-    assert g.roles == () and g.twins == () and g.orx == () and g.persons == ()
+    assert g.roles == () and g.twins == () and g.orx == () and g.profiles == Profiles()
 
 
 def bad(data, fragment):
@@ -135,55 +146,63 @@ def test_gate_level_refused_with_reason():
         with pytest.raises(GateError) as e:
             validate({"gate": {"name": "g", "level": refused_level}})
         msg = str(e.value)
-        assert "gate.level" in msg and "per twin" in msg and "[host] orx" in msg
+        assert "gate.level" in msg and "orx, devx or usrx" in msg
 
 
 TWINS = [{"cgs": "x", "account": "htas"}, {"cgs": "y", "account": "other"}]
 
 
-def _full(*persons, orx=None, twins=TWINS):
-    data = {"gate": {"name": "g"}, "twin": list(twins), "person": list(persons)}
+def _full(host=None, orx=None, twins=TWINS):
+    data = {"gate": {"name": "g"}, "twin": list(twins)}
     if orx is not None:
-        data["host"] = {"orx": orx}
+        host = {**(host or {}), "orx": orx}
+    if host is not None:
+        data["host"] = host
     return data
 
 
-def _p(login="bob", twin="htas", level="DEVX"):
-    return {"login": login, "twin": twin, "level": level}
+def test_profiles_cascade_and_order():
+    g = validate(_full({"orx": ["zed", "alice"], "devx": ["bob"], "usrx": ["carol", "dan"]}))
+    assert g.orx == ("zed", "alice") == g.profiles.orx
+    assert g.profiles.devx == ("zed", "alice", "bob")
+    assert g.profiles.usrx == ("zed", "alice", "bob", "carol", "dan")
+    assert g.profiles.logins == g.profiles.usrx
 
 
-def test_persons_in_file_order_and_one_login_on_two_twins():
-    g = validate(_full(_p(), _p(twin="other", level="USRX"), _p("carol", level="USRX")))
-    assert [(p.login, p.twin, p.level) for p in g.persons] == [
-        ("bob", "htas", "DEVX"),
-        ("bob", "other", "USRX"),
-        ("carol", "htas", "USRX"),
-    ]
+def test_from_declared_no_repeat():
+    p = Profiles.from_declared(["a"], ["a", "b"], ["b", "c"])
+    assert p == Profiles(("a",), ("a", "b"), ("a", "b", "c"))
 
 
-def test_login_in_orx_and_person():
-    g = validate(_full(_p("alice"), orx=["alice"]))
-    assert g.orx == ("alice",) and g.persons[0].login == "alice"
+def test_login_in_two_lists_names_both_keys():
+    bad(_full({"orx": ["alice"], "devx": ["alice"]}), "host.orx and host.devx")
+    bad(_full({"devx": ["bob"], "usrx": ["bob"]}), "host.devx and host.usrx")
+    bad(_full({"orx": ["bob"], "usrx": ["bob"]}), "host.orx and host.usrx")
 
 
-def test_person_level_errors():
-    bad(_full(_p(level="DEV")), "'DEVX'")
-    bad(_full(_p(level="USR")), "'USRX'")
-    bad(_full(_p(level="ORX")), "ORX is given by [host] orx")
-    bad(_full(_p(level="BOSS")), "person[0].level")
-    bad(_full({"login": "bob", "twin": "htas"}), "person[0].level")
+def test_person_refused_with_reason_before_unknown_keys():
+    assert "[[person]] is no longer accepted" in PERSON_REFUSAL
+    for extra in ([{"login": "bob", "twin": "htas", "level": "DEVX"}], {}, [{"k": 1}]):
+        with pytest.raises(GateError) as e:
+            validate({**_full(), "person": extra, "weird": 1})
+        assert PERSON_REFUSAL in str(e.value)
 
 
-def test_person_errors():
-    bad(_full(_p(), _p()), "declared twice")
-    bad(_full(_p(twin="nope")), "person[0].twin")
-    bad(_full(_p(login="Bad Login")), "person[0].login")
-    bad(_full(_p(login="devx-bob")), "person[0].login")
-    bad(_full(_p(login="usrx-bob")), "person[0].login")
-    bad(_full(_p(login="as-orx")), "person[0].login")
-    bad(_full(_p(login="htas")), "account of a declared twin")
-    bad(_full({**_p(), "k": 1}), "person[0]")
-    bad({**_full(), "person": {}}, "person")
+def test_login_errors():
+    for key in ("orx", "devx", "usrx"):
+        bad(_full({key: ["Bad Login"]}), f"host.{key}[0]")
+        bad(_full({key: "bob"}), f"host.{key}")
+        bad(_full({key: ["bob", "bob"]}), "duplicate")
+        bad(_full({key: ["htas"]}), "account of a declared twin")
+        for name in ("devx-bob", "usrx-bob", "as-orx", "as-bob", "as-"):
+            bad(_full({key: [name]}), "reserved")
+
+
+def test_is_reserved_and_profile_names():
+    assert RESERVED_PREFIXES == ("as-", "devx-", "usrx-")
+    assert all(is_reserved(n) for n in PROFILE_NAMES)
+    assert is_reserved("as-x") and is_reserved("devx-x") and is_reserved("usrx-x")
+    assert not is_reserved("bob") and not is_reserved("asx") and not is_reserved("ht-as-x")
 
 
 def test_orx_errors():
@@ -191,6 +210,7 @@ def test_orx_errors():
     bad(_full(orx="alice"), "host.orx")
     bad(_full(orx=["devx-a"]), "host.orx")
     bad(_full(orx=["htas"]), "host.orx")
+    bad(_full({"x": 1}), "host")
     bad({"gate": {"name": "g"}, "host": {"x": 1}}, "host")
     bad({"gate": {"name": "g"}, "host": []}, "host")
 
@@ -199,5 +219,5 @@ def test_account_length_and_names():
     assert ACCOUNT_MAX == 27
     ok = "a" * 27
     assert validate(_full(twins=[{"cgs": "x", "account": ok}])).twins[0].account == ok
-    for acc in ("a" * 28, "", "devx-htas", "usrx-htas", "as-orx"):
+    for acc in ("a" * 28, "", "devx-htas", "usrx-htas", "as-orx", "as-htas"):
         bad(_full(twins=[{"cgs": "x", "account": acc}]), "twin[0].account")
