@@ -143,6 +143,16 @@ def test_user_add_defaults(host: Any) -> None:
     assert c.command == "useradd -m -s /bin/bash alice"
 
 
+def test_user_primary_group_at_creation_only(host: Any, runner: FakeRunner) -> None:
+    (c,) = User("as-orx", group="as-orx", shell="/usr/sbin/nologin").plan(host)
+    assert c.command == "useradd -m -s /usr/sbin/nologin -g as-orx as-orx"
+    (c,) = User("x", group="g", groups=("s",)).plan(host)
+    assert c.command == "useradd -m -s /bin/bash -g g -G s x"
+    User("kept", group="g").apply(host)
+    assert User("kept", group="other").plan(host)[0].kind == "="
+    assert User("kept", group="other").check(host).present
+
+
 def test_user_add_full(host: Any) -> None:
     u = User(
         "svc",

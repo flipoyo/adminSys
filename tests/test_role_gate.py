@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import sys
+import types
+from types import SimpleNamespace
+
 import pytest
 
 from adminsys.engine.apply import apply_plan
 from adminsys.engine.plan import build_plan
-from adminsys.gate.schema import Gate, Person, Twin
+from adminsys.gate.schema import Twin
 from adminsys.levels import ORX
 from adminsys.os.debian import Debian
 from adminsys.os.rhel import Rhel
@@ -17,14 +21,39 @@ from adminsys.roles.gate import ROLE, GateRole
 from adminsys.roles.role import load_role
 from adminsys.roles.twin_host import TwinHostRole
 from fakes import FakeOsFamily, FakeRootFs, FakeRunner, make_host
+from test_role_twin_host import Profiles, TreeAcl  # noqa: F401  (the stubs, until PF and RS merge)
 
 FAMILIES = [FakeOsFamily, Rhel, Debian]
 
 
-def gate_of(**kw):
+class StubConnect:
+    """Stands for TwConnectRole (lane TW) until it merges: one marker resource."""
+
+    def __init__(self, twins):
+        self.twins = tuple(twins)
+
+    def resources(self, host):
+        return [Directory("/usr/local/lib/tw")] if self.twins else []
+
+
+@pytest.fixture(autouse=True)
+def tw_connect_stub(monkeypatch):
+    mod = types.ModuleType("adminsys.roles.tw_connect")
+    mod.TwConnectRole = StubConnect
+    monkeypatch.setitem(sys.modules, "adminsys.roles.tw_connect", mod)
+
+
+def gate_of():
+    """A Gate-shaped object: Gate.profiles is lane PF's."""
     twins = (Twin("x", "aa", "/var/twin/aa"), Twin("y", "bb", "/var/twin/bb"))
-    persons = (Person("bob", "aa", "DEVX"), Person("cat", "bb", "USRX"))
-    return Gate(name="gate-example", orx=("alice",), twins=twins, persons=persons, **kw)
+    profiles = Profiles.from_declared(("alice",), ("bob",), ("carol",))
+    return SimpleNamespace(
+        name="gate-example", orx=profiles.orx, twins=twins, profiles=profiles, roles=()
+    )
+
+
+def empty_gate():
+    return SimpleNamespace(name="g", orx=(), twins=(), profiles=Profiles(), roles=())
 
 
 def host_with(family, tmp_path):
@@ -52,18 +81,20 @@ def test_loaded_by_name():
 
 
 @pytest.mark.parametrize("family", FAMILIES)
-def test_resources_are_orx_then_twin_host(tmp_path, family):
+def test_resources_are_orx_then_twin_host_then_tw_connect(tmp_path, family):
     host = host_with(family(), tmp_path)
     gate = gate_of()
     assert GateRole(gate).resources(host) == (
-        ORX.resources(host.os) + TwinHostRole(gate.twins, gate.persons, gate.orx).resources(host)
+        ORX.resources(host.os)
+        + TwinHostRole(gate.twins, gate.profiles, gate.orx).resources(host)
+        + StubConnect(gate.twins).resources(host)
     )
 
 
 @pytest.mark.parametrize("family", FAMILIES)
 def test_empty_gate_is_the_orx_structure_only(tmp_path, family):
     host = host_with(family(), tmp_path)
-    res = GateRole(Gate(name="g")).resources(host)
+    res = GateRole(empty_gate()).resources(host)
     assert res == ORX.resources(host.os)
     assert all(isinstance(r, (Group, Directory)) for r in res)
     assert "/dat" not in {getattr(r, "path", "") for r in res}
@@ -72,20 +103,31 @@ def test_empty_gate_is_the_orx_structure_only(tmp_path, family):
 @pytest.mark.parametrize("family", FAMILIES)
 def test_plan_makes_orx_groups_once(tmp_path, family):
     host = host_with(family(), tmp_path)
-    plan = build_plan(host, [GateRole(gate_of()), TwinHostRole(gate_of().twins)])
+    plan = build_plan(
+        host, [GateRole(gate_of()), TwinHostRole(gate_of().twins, gate_of().profiles)]
+    )
     labels = [e.resource.describe() for e in plan.entries]
     assert labels.count("group as-orx") == 1
     assert labels.count(f"group {host.os.sudo_group()}") == 1
     assert labels.count("directory /data/twin") == 1
     assert "members of devx-aa" in labels and "user alice" in labels
+    assert "members of as-usrx" in labels
 
 
 def test_no_identity_in_the_resources(tmp_path):
     host = host_with(FakeOsFamily(), tmp_path)
     kinds = {r.kind for r in GateRole(gate_of()).resources(host)}
-    assert kinds == {"group", "directory", "user", "group-members"}
+    assert kinds == {"group", "directory", "user", "group-members", "tree-acl"}
     users = {r.name: r for r in GateRole(gate_of()).resources(host) if isinstance(r, User)}
-    assert users["bob"].groups == () and "as-orx" in users["alice"].groups
+    assert users["bob"].groups == () and users["alice"].groups == (host.os.sudo_group(),)
+
+
+def test_tw_connect_comes_after_twin_host(tmp_path):
+    host = host_with(FakeOsFamily(), tmp_path)
+    res = GateRole(gate_of()).resources(host)
+    names = [r.describe() for r in res]
+    assert names.index("directory /usr/local/lib/tw") > names.index("members of usrx-bb")
+    assert names[-1] == "directory /usr/local/lib/tw"
 
 
 @pytest.mark.parametrize("family", FAMILIES)
@@ -96,9 +138,13 @@ def test_second_apply_changes_nothing(tmp_path, family):
     assert first.totals().add > 0
     assert apply_plan(first).failed is None
     for r in role.resources(host):
+        if isinstance(r, TreeAcl):
+            continue
         if isinstance(r, User):
             host.runner.set_state(
-                f"getent passwd {r.name}", 0, f"{r.name}:x:1000:1000::/home/{r.name}:/bin/bash"
+                f"getent passwd {r.name}",
+                0,
+                f"{r.name}:x:1000:1000::/home/{r.name}:{r.shell or '/bin/bash'}",
             )
             host.runner.set_state(f"id -nG {r.name}", 0, " ".join(r.groups))
         elif isinstance(r, Group):
@@ -110,7 +156,10 @@ def test_second_apply_changes_nothing(tmp_path, family):
         else:
             make_dir(host, r)
             if r.acl:
-                facl = "".join(f"user:{e.principal}:{e.perms}\n" for e in r.acl)
+                facl = "".join(
+                    f"{'default:' if e.default else ''}{e.principal_kind}:{e.principal}:{e.perms}\n"
+                    for e in r.acl
+                )
                 host.runner.set_state(f"getfacl -p -c {r.path}", 0, facl)
     second = build_plan(host, [role])
     assert second.totals().add == 0 and second.totals().change == 0
