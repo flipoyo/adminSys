@@ -24,19 +24,16 @@ from __future__ import annotations
 
 import posixpath
 from collections.abc import Sequence
-from typing import TYPE_CHECKING
 
 from adminsys.core.resource import Resource
 from adminsys.core.types import HostProtocol
-from adminsys.gate.schema import PUBLIC_ROOT, Twin
+from adminsys.gate.schema import PUBLIC_ROOT, Profiles, Twin
 from adminsys.levels import ORX, twin_group
 from adminsys.resources.account import Group, User
 from adminsys.resources.directory import AclEntry, Directory
 from adminsys.resources.group_members import GroupMembers
+from adminsys.resources.tree_acl import TreeAcl
 from adminsys.roles.role import Role
-
-if TYPE_CHECKING:
-    from adminsys.gate.schema import Profiles
 
 # The login shell of a TWIN account. User applies `shell` on an existing account too, so it
 # is stated here instead of left to User's default.
@@ -57,6 +54,7 @@ DATA_ROOT_MODE = "0755"
 # First-level entries of a twin's home that never carry an ACL (rule 4 of section 8.16.1).
 HOME_ACL_EXCLUDE = (".ssh", ".gnupg", ".cgs", ".bash_history", ".lesshst", ".viminfo")
 
+NO_PROFILES = Profiles()
 PROFILE_ORX = "as-orx"
 PROFILE_DEVX = "as-devx"
 PROFILE_USRX = "as-usrx"
@@ -82,16 +80,14 @@ class TwinHostRole(Role):
     def __init__(
         self,
         twins: Sequence[Twin],
-        profiles: Profiles | None = None,
+        profiles: Profiles = NO_PROFILES,
         orx: Sequence[str] = (),
     ) -> None:
         self.twins = tuple(twins)
-        # `profiles` defaults to an empty Profiles(); None stands for it so that this module
-        # does not need the class at import time.
         self.profiles = profiles
-        self._orx_profile: tuple[str, ...] = tuple(profiles.orx) if profiles else ()
-        self._devx: tuple[str, ...] = tuple(profiles.devx) if profiles else ()
-        self._usrx: tuple[str, ...] = tuple(profiles.usrx) if profiles else ()
+        self._orx_profile: tuple[str, ...] = tuple(profiles.orx)
+        self._devx: tuple[str, ...] = tuple(profiles.devx)
+        self._usrx: tuple[str, ...] = tuple(profiles.usrx)
         self.orx = tuple(orx) if orx else self._orx_profile
         accounts = [t.account for t in self.twins]
         for account in accounts:
@@ -108,8 +104,6 @@ class TwinHostRole(Role):
         out: list[Resource] = []
         if not self.twins and not self.logins:
             return out
-        from adminsys.resources.tree_acl import TreeAcl  # lane RS; imported when used
-
         sudo = host.os.sudo_group()
 
         # 1. profiles

@@ -14,6 +14,7 @@ from adminsys.core.types import HostProtocol
 from adminsys.gate.schema import Gate
 from adminsys.levels import ORX
 from adminsys.roles.role import Role
+from adminsys.roles.tw_connect import TwConnectRole
 from adminsys.roles.twin_host import TwinHostRole
 
 
@@ -29,10 +30,7 @@ class GateRole(Role):
     def resources(self, host: HostProtocol) -> list[Resource]:
         out = list(ORX.resources(host.os))
         out.extend(TwinHostRole(self.gate.twins, self.gate.profiles, self.gate.orx).resources(host))
-        # Imported here so that this module loads before the tw-connect lane is merged; the
-        # role needs twin-host before it (the account and as-orx exist).
-        from adminsys.roles.tw_connect import TwConnectRole
-
+        # tw-connect needs twin-host before it (the account and as-orx exist).
         out.extend(TwConnectRole(self.gate.twins).resources(host))
         return out
 

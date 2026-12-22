@@ -1,28 +1,19 @@
-"""roles/twin_host.py (lanes J2, TH): profiles, logins, TWIN accounts, areas, ACLs, on fakes.
-
-`Profiles` (lane PF) and `TreeAcl` (lane RS) are stubbed here until they merge
-(AdditionalSpecs.md section 8.16.9): the real class is used when it exists.
-"""
+"""roles/twin_host.py (lanes J2, TH): profiles, logins, TWIN accounts, areas, ACLs, on fakes."""
 
 from __future__ import annotations
 
 import shlex
-import sys
-import types
-from dataclasses import dataclass
-from typing import ClassVar
 
 import pytest
 
-from adminsys.core.change import Change
-from adminsys.core.resource import Resource, ResourceState
 from adminsys.engine.plan import build_plan
-from adminsys.gate.schema import Twin
+from adminsys.gate.schema import Profiles, Twin
 from adminsys.os.debian import Debian
 from adminsys.os.rhel import Rhel
 from adminsys.resources.account import Group, User
-from adminsys.resources.directory import AclEntry, Directory
+from adminsys.resources.directory import Directory
 from adminsys.resources.group_members import GroupMembers
+from adminsys.resources.tree_acl import TreeAcl
 from adminsys.roles.role import load_role
 from adminsys.roles.twin_host import (
     HOME_ACL_EXCLUDE,
@@ -30,54 +21,6 @@ from adminsys.roles.twin_host import (
     TwinHostRole,
 )
 from fakes import FakeOsFamily, FakeRootFs, FakeRunner, make_host
-
-try:
-    from adminsys.gate.schema import Profiles
-except ImportError:  # lane PF not merged
-
-    @dataclass(frozen=True)
-    class Profiles:  # type: ignore[no-redef]
-        orx: tuple[str, ...] = ()
-        devx: tuple[str, ...] = ()
-        usrx: tuple[str, ...] = ()
-
-        @classmethod
-        def from_declared(cls, orx, devx, usrx):
-            o = tuple(dict.fromkeys(orx))
-            d = tuple(dict.fromkeys((*o, *devx)))
-            u = tuple(dict.fromkeys((*d, *usrx)))
-            return cls(o, d, u)
-
-        @property
-        def logins(self):
-            return self.usrx
-
-
-try:
-    from adminsys.resources.tree_acl import TreeAcl
-except ImportError:  # lane RS not merged: the frozen shape of AdditionalSpecs.md 8.16.4
-
-    @dataclass(frozen=True)
-    class TreeAcl(Resource):  # type: ignore[no-redef]
-        path: str
-        entries: tuple[AclEntry, ...] = ()
-        default_entries: tuple[AclEntry, ...] = ()
-        exclude: tuple[str, ...] = ()
-        depth: int | None = 1
-        kind: ClassVar[str] = "tree-acl"
-
-        def describe(self) -> str:
-            return f"tree-acl {self.path}"
-
-        def check(self, host) -> ResourceState:
-            return ResourceState(present=True)
-
-        def plan(self, host) -> list[Change]:
-            return [Change("=", self.describe(), "")]
-
-    _mod = types.ModuleType("adminsys.resources.tree_acl")
-    _mod.TreeAcl = TreeAcl  # type: ignore[attr-defined]
-    sys.modules["adminsys.resources.tree_acl"] = _mod
 
 
 def make_dir(host, r):
@@ -439,34 +382,72 @@ def test_plan_commands(tmp_path, family):
     assert not [label for label in by_label if "/run" in label]
 
 
+def _acl_text(entries):
+    return "".join(
+        f"{'default:' if e.default else ''}{e.principal_kind}:{e.principal}:{e.perms}\n"
+        for e in entries
+    )
+
+
+def _state(host, r):
+    """The machine as the role leaves it, for one resource other than TreeAcl."""
+    if isinstance(r, User):
+        host.runner.set_state(
+            f"getent passwd {r.name}",
+            0,
+            f"{r.name}:x:1000:1000::/home/{r.name}:{r.shell or '/bin/bash'}",
+        )
+        host.runner.set_state(f"id -nG {r.name}", 0, " ".join(r.groups))
+    elif isinstance(r, Group):
+        host.runner.set_state(f"getent group {r.name}", 0, f"{r.name}:x:1000:")
+    elif isinstance(r, GroupMembers):
+        host.runner.set_state(
+            f"getent group {r.group}", 0, f"{r.group}:x:1000:{','.join(r.members)}"
+        )
+    elif isinstance(r, Directory):
+        make_dir(host, r)
+        if r.acl:
+            host.runner.set_state(f"getfacl -p -c {shlex.quote(r.path)}", 0, _acl_text(r.acl))
+
+
 @pytest.mark.parametrize("family", FAMILIES)
 def test_second_apply_changes_nothing(tmp_path, family):
     host = host_with(family(), tmp_path)
     r = role()
-    for res in r.resources(host):
-        if isinstance(res, TreeAcl):
-            continue
-        if isinstance(res, User):
-            host.runner.set_state(
-                f"getent passwd {res.name}",
-                0,
-                f"{res.name}:x:1000:1000::/home/{res.name}:{res.shell or '/bin/bash'}",
-            )
-            host.runner.set_state(f"id -nG {res.name}", 0, " ".join(res.groups))
-        elif isinstance(res, Group):
-            host.runner.set_state(f"getent group {res.name}", 0, f"{res.name}:x:1000:")
-        elif isinstance(res, GroupMembers):
-            host.runner.set_state(
-                f"getent group {res.group}", 0, f"{res.group}:x:1000:{','.join(res.members)}"
-            )
-        else:
-            make_dir(host, res)
-            if res.acl:
-                facl = "".join(
-                    f"{'default:' if e.default else ''}{e.principal_kind}:{e.principal}:{e.perms}\n"
-                    for e in res.acl
-                )
-                host.runner.set_state(f"getfacl -p -c {shlex.quote(res.path)}", 0, facl)
+    res = r.resources(host)
+    for x in res:
+        _state(host, x)
+    # the content of /home/aa: a file, a directory and one excluded name
+    home = host.fs.path("/home/aa")
+    (home / "notes.txt").write_text("x")
+    (home / "src").mkdir()
+    (home / ".ssh").mkdir()
+    (home / "link").symlink_to("notes.txt")
+    tree = next(x for x in res if isinstance(x, TreeAcl) and x.path == "/home/aa")
+
+    def getfacl(name, text):
+        host.runner.set_state(f"getfacl -P -p -c {shlex.quote(f'/home/aa/{name}')}", 0, text)
+
+    def clean():
+        getfacl("notes.txt", _acl_text(tree.entries))
+        getfacl("src", _acl_text(tree.entries + tree.default_entries))
+        getfacl(".ssh", "")
+
+    # dirty: nothing carries the ACL and the excluded folder carries one
+    getfacl("notes.txt", "")
+    getfacl("src", "")
+    getfacl(".ssh", "user:alice:r--\n")
+    dirty = [c for c in build_plan(host, [r]).changes() if c.kind != "="]
+    assert {c.label for c in dirty} == {
+        "tree-acl /home/aa/notes.txt",
+        "tree-acl /home/aa/src",
+        "tree-acl /home/aa/.ssh",
+    }
+    assert all(c.kind == "~" for c in dirty)
+    ssh = next(c for c in dirty if c.label.endswith(".ssh"))
+    assert ssh.command == "setfacl -R -P -b /home/aa/.ssh"
+    # applied: the same plan shows nothing
+    clean()
     second = build_plan(host, [r])
     assert second.totals().add == 0 and second.totals().change == 0
 
