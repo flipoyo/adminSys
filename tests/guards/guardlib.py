@@ -57,6 +57,8 @@ SERVICE_MODULE_RE = re.compile(r"(?<![\w-])(?:adminsys\.)?resources\.service(?![
 # in the home of a TWIN account, never opened or read.
 UKEY_DIR_FILE = "roles/twin_host.py"
 UKEY_DIR_NAME = ".ukey"
+# AdditionalSpecs 8.16.8: the exact string ".gnupg" too, in the same file only (HOME_ACL_EXCLUDE).
+GNUPG_DIR_NAME = ".gnupg"
 
 # Imports that lead to private material or to the tools that own it.
 SECRET_IMPORT_RE = re.compile(
@@ -157,7 +159,7 @@ def secret_violations(root: Path = SRC) -> list[str]:
                 value = node.value
                 if id(node) in docs:
                     continue
-                if rel == UKEY_DIR_FILE and value == UKEY_DIR_NAME:
+                if rel == UKEY_DIR_FILE and value in (UKEY_DIR_NAME, GNUPG_DIR_NAME):
                     continue
                 if rel in MARKER_FILES:
                     if KEY_BLOCK_RE.search(value):

@@ -76,7 +76,10 @@ class Group(Resource):
 
 @dataclass(frozen=True)
 class User(Resource):
-    """A Unix account. Groups are only ever added, never removed; there is no primary group.
+    """A Unix account. Groups are only ever added, never removed.
+
+    `group` is the primary group, given to useradd (-g) at creation only; an existing
+    account's primary group is never changed.
 
     On an existing account `shell` (default /bin/bash) is applied and would change the login
     shell: a role that must not touch a service account passes that account's current shell.
@@ -89,6 +92,7 @@ class User(Resource):
     uid: int | None = None
     system: bool = False
     create_home: bool = True
+    group: str | None = None
 
     kind: ClassVar[str] = "user"
 
@@ -148,6 +152,8 @@ class User(Resource):
                 parts += ["-d", _q(self.home)]
             if self.shell:
                 parts += ["-s", _q(self.shell)]
+            if self.group:
+                parts += ["-g", _q(self.group)]
             if self.groups:
                 parts += ["-G", _q(",".join(self.groups))]
             parts.append(_q(self.name))
