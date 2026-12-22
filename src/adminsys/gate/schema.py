@@ -6,22 +6,29 @@ import posixpath
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any
 
 from adminsys.core.errors import GateError
 
 ACCOUNT_MAX = 27  # 32 minus len("devx-"): the group devx-<account> is limited to 32
 LOGIN_MAX = 32
-PERSON_LEVELS = ("DEVX", "USRX")
-_RENAMED = {"DEV": "DEVX", "USR": "USRX"}
-_RESERVED_PREFIXES = ("devx-", "usrx-")
-_RESERVED_NAME = "as-orx"
+PROFILE_NAMES = ("as-orx", "as-devx", "as-usrx")
+RESERVED_PREFIX = "as-"  # D7; devx- and usrx- stay reserved too
+RESERVED_PREFIXES = ("as-", "devx-", "usrx-")
+PERSON_REFUSAL = (
+    "person: [[person]] is no longer accepted: a profile is held for the whole host, not per "
+    "twin, so a login in devx is DEVX on every twin. Write each login once in [host] orx, "
+    "devx or usrx, in its highest profile"
+)
+_RESERVED_WHY = (
+    "an as- name is a profile, devx- and usrx- are per-twin groups: "
+    "a name must not start with as-, devx- or usrx-"
+)
 _NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 _ACCOUNT_RE = re.compile(rf"^[a-z_][a-z0-9_-]{{0,{ACCOUNT_MAX - 1}}}$")
 _LOGIN_RE = re.compile(rf"^[a-z_][a-z0-9_-]{{0,{LOGIN_MAX - 1}}}$")
 _GATE_KEYS = {"name", "roles"}
-_HOST_KEYS = {"orx"}
-_PERSON_KEYS = {"login", "twin", "level"}
+_HOST_KEYS = {"orx", "devx", "usrx"}
 _TWIN_KEYS = {"cgs", "account", "area"}
 PRIVATE_ROOT = "/var/twin"  # private data of a TWIN, held by ORX: PRIVATE_ROOT/<account>
 PUBLIC_ROOT = "/data/twin"  # public data (input, output), derived by the roles, never in the TOML
@@ -41,22 +48,43 @@ class Twin:
     area: str
 
 
-@dataclass(frozen=True)
-class Person:
-    """A login holding DEVX or USRX on one twin (``twin`` is the twin's account)."""
+def is_reserved(name: str) -> bool:
+    """True when name starts with as-, devx- or usrx-."""
+    return name.startswith(RESERVED_PREFIXES)
 
-    login: str
-    twin: str
-    level: Literal["DEVX", "USRX"]
+
+@dataclass(frozen=True)
+class Profiles:
+    """The three profiles of the host, the cascade already resolved.
+
+    orx = declared orx; devx = orx + declared devx; usrx = orx + devx + declared usrx.
+    """
+
+    orx: tuple[str, ...] = ()
+    devx: tuple[str, ...] = ()
+    usrx: tuple[str, ...] = ()
+
+    @classmethod
+    def from_declared(cls, orx, devx, usrx) -> Profiles:  # type: ignore[no-untyped-def]
+        """Apply the cascade to the declared lists (declaration order, orx first, no repeat)."""
+        o = tuple(dict.fromkeys(orx))
+        d = tuple(dict.fromkeys((*o, *devx)))
+        u = tuple(dict.fromkeys((*d, *usrx)))
+        return cls(orx=o, devx=d, usrx=u)
+
+    @property
+    def logins(self) -> tuple[str, ...]:
+        """Every login of the host, once."""
+        return self.usrx
 
 
 @dataclass(frozen=True)
 class Gate:
     name: str
-    orx: tuple[str, ...] = ()  # logins of [host] orx
+    orx: tuple[str, ...] = ()  # = profiles.orx, kept for the sudo group
     roles: tuple[str, ...] = ()
     twins: tuple[Twin, ...] = ()
-    persons: tuple[Person, ...] = ()  # in file order
+    profiles: Profiles = Profiles()
 
 
 def _unknown(where: str, table: Mapping[str, Any], allowed: set[str]) -> None:
@@ -88,11 +116,8 @@ def _twin(index: int, table: Any) -> Twin:
             f"{where}.account: {account!r} is not a valid Unix account name of 1 to "
             f"{ACCOUNT_MAX} characters (the group devx-<account> is limited to 32)"
         )
-    if account.startswith(_RESERVED_PREFIXES) or account == _RESERVED_NAME:
-        raise GateError(
-            f"{where}.account: {account!r} must not start with devx- or usrx- nor be "
-            f"{_RESERVED_NAME}: its own group would collide with a per-twin group"
-        )
+    if is_reserved(account):
+        raise GateError(f"{where}.account: {account!r} is reserved: {_RESERVED_WHY}")
     if "area" not in table:
         return Twin(cgs=cgs, account=account, area=f"{PRIVATE_ROOT}/{account}")
     area = _string(where, table, "area")
@@ -119,39 +144,28 @@ def _login(where: str, value: Any) -> str:
             f"{where}: {value!r} is not a valid login (1 to {LOGIN_MAX} characters, "
             "lowercase letters, digits, '_' or '-')"
         )
-    if value.startswith(_RESERVED_PREFIXES) or value == _RESERVED_NAME:
-        raise GateError(
-            f"{where}: login {value!r} must not start with devx- or usrx- nor be {_RESERVED_NAME}"
-        )
+    if is_reserved(value):
+        raise GateError(f"{where}: login {value!r} is reserved: {_RESERVED_WHY}")
     return value
 
 
-def _person(index: int, table: Any, accounts: list[str]) -> Person:
-    where = f"person[{index}]"
-    if not isinstance(table, Mapping):
-        raise GateError(f"{where}: must be a table")
-    _unknown(where, table, _PERSON_KEYS)
-    login = _login(f"{where}.login", _string(where, table, "login"))
-    twin = _string(where, table, "twin")
-    level = _string(where, table, "level")
-    if level == "ORX":
-        raise GateError(f"{where}.level: ORX is given by [host] orx, not by [[person]]")
-    if level in _RENAMED:
-        raise GateError(f"{where}.level: {level!r} is now spelled {_RENAMED[level]!r}")
-    if level not in PERSON_LEVELS:
-        raise GateError(f"{where}.level: {level!r} must be one of {', '.join(PERSON_LEVELS)}")
-    if login in accounts:
-        raise GateError(f"{where}.login: {login!r} is the account of a declared twin")
-    if twin not in accounts:
-        raise GateError(f"{where}.twin: {twin!r} is not the account of a declared [[twin]]")
-    return Person(login=login, twin=twin, level=level)  # type: ignore[arg-type]
+def _logins(key: str, host: Mapping[str, Any]) -> tuple[str, ...]:
+    raw = host.get(key, [])
+    if not isinstance(raw, list):
+        raise GateError(f"host.{key}: must be a list of logins")
+    out = tuple(_login(f"host.{key}[{i}]", v) for i, v in enumerate(raw))
+    if len(set(out)) != len(out):
+        raise GateError(f"host.{key}: duplicate login")
+    return out
 
 
 def validate(data: Mapping[str, Any]) -> Gate:
     """Turn parsed TOML into a Gate; raise GateError naming the faulty key."""
     if not isinstance(data, Mapping):
         raise GateError("gate declaration must be a table")
-    _unknown("<top>", data, {"gate", "host", "twin", "person"})
+    if "person" in data:
+        raise GateError(PERSON_REFUSAL)
+    _unknown("<top>", data, {"gate", "host", "twin"})
     table = data.get("gate")
     if table is None:
         raise GateError("gate: missing [gate] table")
@@ -159,9 +173,8 @@ def validate(data: Mapping[str, Any]) -> Gate:
         raise GateError("gate: must be a table")
     if "level" in table:
         raise GateError(
-            "gate.level: no longer accepted: one level for the whole host is gone; levels "
-            "are per twin ([[person]] login, twin, level DEVX or USRX) and ORX is given by "
-            "[host] orx"
+            "gate.level: no longer accepted: one level for the whole host is gone; a profile "
+            "is held for the whole host: write each login in [host] orx, devx or usrx"
         )
     _unknown("gate", table, _GATE_KEYS)
 
@@ -173,12 +186,16 @@ def validate(data: Mapping[str, Any]) -> Gate:
     if not isinstance(host, Mapping):
         raise GateError("host: must be a table")
     _unknown("host", host, _HOST_KEYS)
-    orx_raw = host.get("orx", [])
-    if not isinstance(orx_raw, list):
-        raise GateError("host.orx: must be a list of logins")
-    orx = tuple(_login(f"host.orx[{i}]", v) for i, v in enumerate(orx_raw))
-    if len(set(orx)) != len(orx):
-        raise GateError("host.orx: duplicate login")
+    orx, devx, usrx = (_logins(k, host) for k in ("orx", "devx", "usrx"))
+    declared = {"orx": orx, "devx": devx, "usrx": usrx}
+    for i, k1 in enumerate(declared):
+        for k2 in list(declared)[i + 1 :]:
+            both = sorted(set(declared[k1]) & set(declared[k2]))
+            if both:
+                raise GateError(
+                    f"host.{k1} and host.{k2}: login {both[0]!r} is in both: write a login "
+                    "once, in its highest profile"
+                )
 
     roles_raw = table.get("roles", [])
     if not isinstance(roles_raw, list) or not all(
@@ -201,18 +218,10 @@ def validate(data: Mapping[str, Any]) -> Gate:
         if areas.count(area) > 1:
             raise GateError(f"twin.area: {area!r} declared twice")
 
-    persons_raw = data.get("person", [])
-    if not isinstance(persons_raw, list):
-        raise GateError("person: must be an array of tables ([[person]])")
-    persons = tuple(_person(i, p, accounts) for i, p in enumerate(persons_raw))
-    seen: set[tuple[str, str]] = set()
-    for person in persons:
-        key = (person.login, person.twin)
-        if key in seen:
-            raise GateError(f"person: {person.login!r} on twin {person.twin!r} declared twice")
-        seen.add(key)
-    for login in orx:
-        if login in accounts:
-            raise GateError(f"host.orx: {login!r} is the account of a declared twin")
+    for key, logins in declared.items():
+        for login in logins:
+            if login in accounts:
+                raise GateError(f"host.{key}: {login!r} is the account of a declared twin")
 
-    return Gate(name=name, orx=orx, roles=tuple(roles_raw), twins=twins, persons=persons)
+    profiles = Profiles.from_declared(orx, devx, usrx)
+    return Gate(name=name, orx=profiles.orx, roles=tuple(roles_raw), twins=twins, profiles=profiles)
