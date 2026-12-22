@@ -83,82 +83,36 @@ def test_apply_without_terminal_refuses(monkeypatch):
 
 
 # -- the four verbs and twin-ready (AccessProfiles, lane CV) ---------------------------------
+# Real Gate, Profiles, roles and resources on the fakes; patched only: load_gate (it reads a
+# file), detect_host (a fake OS family), the confirmation prompt, and twin_ready where a fully
+# ready twin cannot be built on the fakes.
 
-from types import SimpleNamespace as NS  # noqa: E402
-
-from adminsys.core.change import Change  # noqa: E402
-from adminsys.core.resource import Resource, ResourceState  # noqa: E402
-from adminsys.gate.schema import Twin  # noqa: E402
-from adminsys.roles.role import Role  # noqa: E402
+from adminsys.gate.schema import Gate, Profiles, Twin  # noqa: E402
 from fakes import make_host  # noqa: E402
 
 TWIN = Twin(cgs="demo.cgs", account="ht-demo-1", area="/var/twin/ht-demo-1")
+PROFILES = Profiles.from_declared(("alice",), ("bob",), ("carol",))
 
 
-class _Changing(Resource):
-    kind = "stub"
-
-    def __init__(self, label="thing"):
-        self.label = label
-
-    def describe(self):
-        return f"stub {self.label}"
-
-    def check(self, host):
-        return ResourceState(False)
-
-    def plan(self, host):
-        return [Change("+", self.describe(), f"make {self.label}")]
-
-
-class _Refusing(_Changing):
-    def plan(self, host):
-        from adminsys.core.errors import SafetyRefusal
-
-        raise SafetyRefusal("no")
-
-
-class _StubRole(Role):
-    name = "stub"
-    description = "stub"
-    resource_class = _Changing
-
-    def __init__(self, **options):
-        self.options = options
-
-    def resources(self, host):
-        return [self.resource_class()]
-
-
-@pytest.fixture
-def verbs(monkeypatch):
-    """A fake host and runner, a recording stub for load_role, a stub gate."""
-    runner = FakeRunner()
-    monkeypatch.setattr(cli, "RUNNER_FACTORY", lambda: runner)
-    gate = NS(
-        name="g",
-        twins=(TWIN,),
-        profiles=NS(tag="profiles"),
-        orx=("alice",),
-        roles=("base", "twin-host", "ssh-harden"),
-    )
-    monkeypatch.setattr("adminsys.gate.load.load_gate", lambda path: gate)
-    loaded: list[tuple[str, dict]] = []
-
-    def fake_load(name, **options):
-        role = _StubRole(**options)
-        loaded.append((name, options))
-        return role
-
-    monkeypatch.setattr("adminsys.roles.role.load_role", fake_load)
-    monkeypatch.setattr("adminsys.host.detect_host", lambda fs, runner: _host(runner))
-    return NS(runner=runner, gate=gate, loaded=loaded)
+def _gate(roles=("base", "twin-host")):
+    return Gate(name="g", orx=PROFILES.orx, roles=roles, twins=(TWIN,), profiles=PROFILES)
 
 
 def _host(runner):
     host = make_host()
     host.runner = runner
     return host
+
+
+@pytest.fixture
+def verbs(monkeypatch):
+    runner = FakeRunner(default_query_returncode=1)  # nothing exists yet: everything to add
+    monkeypatch.setattr(cli, "RUNNER_FACTORY", lambda: runner)
+    host = _host(runner)
+    state = SimpleNamespace(runner=runner, gate=_gate(), host=host)
+    monkeypatch.setattr("adminsys.gate.load.load_gate", lambda path: state.gate)
+    monkeypatch.setattr("adminsys.host.detect_host", lambda fs, runner: host)
+    return state
 
 
 def test_help_lists_the_new_verbs(capsys):
@@ -168,30 +122,27 @@ def test_help_lists_the_new_verbs(capsys):
         assert word in out
 
 
-def test_users_selects_twin_host_with_gate_options(verbs, capsys):
+def test_users_plans_and_applies_the_twin_host_role_only(verbs, capsys):
     assert cli.main(["users", "g.toml", "--yes"]) == 0
-    assert verbs.loaded == [
-        (
-            "twin-host",
-            {"twins": verbs.gate.twins, "profiles": verbs.gate.profiles, "orx": ("alice",)},
-        )
-    ]
-    assert verbs.runner.calls == ["make thing"]
-    assert "applied 1 change(s)" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "as-orx" in out and "ht-demo-1" in out and "alice" in out
+    assert "fake-svc-enable" not in out  # the role base is not selected
+    assert any("ht-demo-1" in c for c in verbs.runner.calls)
+    assert "applied" in out
 
 
 def test_users_without_yes_and_no_terminal_refuses(verbs, monkeypatch, capsys):
     monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
     assert cli.main(["users", "g.toml"]) == 3
     assert verbs.runner.calls == []
-    assert "+ stub thing" in capsys.readouterr().out  # the plan was printed first
+    assert "ht-demo-1" in capsys.readouterr().out  # the plan was printed first
 
 
 def test_users_asks_and_applies_on_y(verbs, monkeypatch):
     monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
     monkeypatch.setattr("builtins.input", lambda prompt="": "y")
     assert cli.main(["users", "g.toml"]) == 0
-    assert verbs.runner.calls == ["make thing"]
+    assert verbs.runner.calls
 
 
 def test_users_declined_runs_nothing(verbs, monkeypatch):
@@ -201,43 +152,46 @@ def test_users_declined_runs_nothing(verbs, monkeypatch):
     assert verbs.runner.calls == []
 
 
-def test_a_plan_with_a_refusal_is_never_applied(verbs, monkeypatch):
-    _StubRole.resource_class = _Refusing
-    try:
-        assert cli.main(["users", "g.toml", "--yes"]) == 3
-    finally:
-        _StubRole.resource_class = _Changing
+def test_a_plan_with_a_refusal_is_never_applied(verbs, capsys):
+    # no checkout at /opt/adminSys on the fake host: Run refuses, and nothing runs
+    assert cli.main(["rebuild", "host", "--ref", "main", "--yes"]) == 3
     assert verbs.runner.calls == []
+    assert "refused" in capsys.readouterr().out
 
 
-def test_system_selects_only_the_system_roles_in_order(verbs):
+def test_system_selects_only_the_system_roles(verbs, capsys):
+    verbs.gate = _gate(("base", "twin-host"))
     assert cli.main(["system", "g.toml", "--yes"]) == 0
-    assert [n for n, _ in verbs.loaded] == ["base", "ssh-harden"]
+    out = capsys.readouterr().out
+    assert "fake-svc-enable" in out and "ht-demo-1" not in out
 
 
 def test_system_without_any_system_role_is_usage(verbs):
-    verbs.gate.roles = ("twin-host",)
+    verbs.gate = _gate(("twin-host",))
     assert cli.main(["system", "g.toml", "--yes"]) == 2
-    assert verbs.loaded == []
+    assert verbs.runner.calls == []
 
 
-def test_rebuild_host_needs_no_gate(verbs):
+def test_rebuild_host_needs_no_gate_and_runs_its_three_steps(verbs):
+    verbs.host.fs.put("/srv/as/.git/HEAD", "ref")
     assert cli.main(["rebuild", "host", "--ref", "main", "--dir", "/srv/as", "--yes"]) == 0
-    assert verbs.loaded == [("rebuild-host", {"ref": "main", "path": "/srv/as"})]
+    assert verbs.runner.calls == [
+        "git -C /srv/as fetch --quiet && git -C /srv/as checkout --detach main",
+        "cd /srv/as && pixi install -e py",
+        "chown -R root:root /srv/as && chmod -R go-w /srv/as",
+    ]
 
 
 def test_rebuild_host_requires_ref():
     assert cli.main(["rebuild", "host"]) == 2
 
 
-def test_rebuild_host_default_dir(verbs):
-    assert cli.main(["rebuild", "host", "--ref", "v1", "--yes"]) == 0
-    assert verbs.loaded[0][1]["path"] == "/opt/adminSys"
-
-
 def test_rebuild_twin_finds_the_twin(verbs):
+    verbs.host.fs.put("/usr/local/lib/tw/tw-serve", "x")
     assert cli.main(["rebuild", "twin", "ht-demo-1", "g.toml", "--dev", "x1", "--yes"]) == 0
-    assert verbs.loaded == [("rebuild-twin", {"twin": TWIN, "dev": "x1"})]
+    assert verbs.runner.calls == [
+        "sudo -u ht-demo-1 -g devx-ht-demo-1 -H /usr/local/lib/tw/tw-serve ht-demo-1 demo-1 dev x1"
+    ]
 
 
 def test_rebuild_twin_unknown_account_is_usage(verbs, capsys):
@@ -245,8 +199,7 @@ def test_rebuild_twin_unknown_account_is_usage(verbs, capsys):
     assert "nobody" in capsys.readouterr().err
 
 
-def test_rebuild_bad_ref_is_usage_with_the_real_role(monkeypatch):
-    monkeypatch.setattr(cli, "RUNNER_FACTORY", FakeRunner)
+def test_rebuild_bad_ref_is_usage(verbs):
     assert cli.main(["rebuild", "host", "--ref", "a;b", "--yes"]) == 2
 
 
@@ -254,20 +207,22 @@ def test_rebuild_needs_a_target():
     assert cli.main(["rebuild"]) == 2
 
 
-def test_plan_passes_options_to_twin_host_and_tw_connect(verbs):
-    verbs.gate.roles = ("twin-host", "tw-connect")
+def test_plan_gives_the_options_to_twin_host_and_tw_connect(verbs, capsys):
+    verbs.gate = _gate(("twin-host", "tw-connect"))
     assert cli.main(["plan", "g.toml"]) == 0
-    assert verbs.loaded[1] == ("tw-connect", {"twins": verbs.gate.twins})
-    assert set(verbs.loaded[0][1]) == {"twins", "profiles", "orx"}
+    out = capsys.readouterr().out
+    assert "alice" in out and "/etc/sudoers.d/tw-connect" in out
+    assert verbs.runner.calls == []
 
 
 def test_tw_connect_needs_a_gate():
     assert cli.main(["plan", "--role", "tw-connect"]) == 2
 
 
-def test_apply_still_runs_every_role(verbs):
+def test_apply_still_runs_every_role(verbs, capsys):
     assert cli.main(["apply", "g.toml", "--yes"]) == 0
-    assert [n for n, _ in verbs.loaded] == ["base", "twin-host", "ssh-harden"]
+    out = capsys.readouterr().out
+    assert "fake-svc-enable" in out and "ht-demo-1" in out
 
 
 def _ready_patch(monkeypatch, ok):
@@ -292,21 +247,19 @@ def test_twin_ready_exit_0_and_report(verbs, monkeypatch, capsys):
     assert verbs.runner.calls == []
 
 
-def test_twin_ready_exit_4_when_not_ready(verbs, monkeypatch, capsys):
-    _ready_patch(monkeypatch, False)
-    assert cli.main(["twin-ready", "g.toml"]) == 4
-    assert "FAIL" in capsys.readouterr().out
-
-
 def test_twin_ready_account_and_deep(verbs, monkeypatch):
     seen = _ready_patch(monkeypatch, True)
     assert cli.main(["twin-ready", "g.toml", "ht-demo-1", "--deep"]) == 0
     assert seen == {"accounts": ("ht-demo-1",), "deep": True}
 
 
-def test_twin_ready_not_root_is_3(verbs, monkeypatch):
-    verbs.runner.root = False
-    from adminsys.readiness import twin_ready as real
+def test_twin_ready_exit_4_on_the_real_checks_of_an_empty_host(verbs, capsys):
+    assert cli.main(["twin-ready", "g.toml"]) == 4
+    out = capsys.readouterr().out
+    assert "FAIL" in out and out.strip().endswith("ready: 0 of 1 twin(s)")
+    assert verbs.runner.calls == []
 
-    monkeypatch.setattr("adminsys.readiness.twin_ready", real)
+
+def test_twin_ready_not_root_is_3(verbs):
+    verbs.runner.root = False
     assert cli.main(["twin-ready", "g.toml"]) == 3
