@@ -2,58 +2,36 @@
 
 from __future__ import annotations
 
-import sys
-import types
-from types import SimpleNamespace
-
 import pytest
 
 from adminsys.engine.apply import apply_plan
 from adminsys.engine.plan import build_plan
-from adminsys.gate.schema import Twin
+from adminsys.gate.schema import Gate, Profiles, Twin
 from adminsys.levels import ORX
 from adminsys.os.debian import Debian
 from adminsys.os.rhel import Rhel
 from adminsys.resources.account import Group, User
 from adminsys.resources.directory import Directory
+from adminsys.resources.file import File
 from adminsys.resources.group_members import GroupMembers
+from adminsys.resources.tree_acl import TreeAcl
 from adminsys.roles.gate import ROLE, GateRole
 from adminsys.roles.role import load_role
+from adminsys.roles.tw_connect import TwConnectRole
 from adminsys.roles.twin_host import TwinHostRole
 from fakes import FakeOsFamily, FakeRootFs, FakeRunner, make_host
-from test_role_twin_host import Profiles, TreeAcl  # noqa: F401  (the stubs, until PF and RS merge)
 
 FAMILIES = [FakeOsFamily, Rhel, Debian]
 
 
-class StubConnect:
-    """Stands for TwConnectRole (lane TW) until it merges: one marker resource."""
-
-    def __init__(self, twins):
-        self.twins = tuple(twins)
-
-    def resources(self, host):
-        return [Directory("/usr/local/lib/tw")] if self.twins else []
-
-
-@pytest.fixture(autouse=True)
-def tw_connect_stub(monkeypatch):
-    mod = types.ModuleType("adminsys.roles.tw_connect")
-    mod.TwConnectRole = StubConnect
-    monkeypatch.setitem(sys.modules, "adminsys.roles.tw_connect", mod)
-
-
 def gate_of():
-    """A Gate-shaped object: Gate.profiles is lane PF's."""
     twins = (Twin("x", "aa", "/var/twin/aa"), Twin("y", "bb", "/var/twin/bb"))
     profiles = Profiles.from_declared(("alice",), ("bob",), ("carol",))
-    return SimpleNamespace(
-        name="gate-example", orx=profiles.orx, twins=twins, profiles=profiles, roles=()
-    )
+    return Gate(name="gate-example", orx=profiles.orx, twins=twins, profiles=profiles)
 
 
 def empty_gate():
-    return SimpleNamespace(name="g", orx=(), twins=(), profiles=Profiles(), roles=())
+    return Gate(name="g")
 
 
 def host_with(family, tmp_path):
@@ -87,7 +65,7 @@ def test_resources_are_orx_then_twin_host_then_tw_connect(tmp_path, family):
     assert GateRole(gate).resources(host) == (
         ORX.resources(host.os)
         + TwinHostRole(gate.twins, gate.profiles, gate.orx).resources(host)
-        + StubConnect(gate.twins).resources(host)
+        + TwConnectRole(gate.twins).resources(host)
     )
 
 
@@ -117,9 +95,23 @@ def test_plan_makes_orx_groups_once(tmp_path, family):
 def test_no_identity_in_the_resources(tmp_path):
     host = host_with(FakeOsFamily(), tmp_path)
     kinds = {r.kind for r in GateRole(gate_of()).resources(host)}
-    assert kinds == {"group", "directory", "user", "group-members", "tree-acl"}
+    assert kinds == {"group", "directory", "user", "group-members", "tree-acl", "file"}
     users = {r.name: r for r in GateRole(gate_of()).resources(host) if isinstance(r, User)}
     assert users["bob"].groups == () and users["alice"].groups == (host.os.sudo_group(),)
+
+
+def test_every_acl_and_mode_precedes_every_member_list(tmp_path):
+    """GateRole with the real TwConnectRole and TreeAcl (AdditionalSpecs.md 8.16.1 rule 5)."""
+    host = host_with(FakeOsFamily(), tmp_path)
+    res = GateRole(gate_of()).resources(host)
+    members = [i for i, r in enumerate(res) if isinstance(r, GroupMembers)]
+    setters = [i for i, r in enumerate(res) if isinstance(r, (Directory, TreeAcl))]
+    assert members and setters
+    assert any(isinstance(r, TreeAcl) for r in res)
+    first_member = members[0]
+    twin_host_end = max(members)
+    assert all(i < first_member for i in setters if i < twin_host_end)
+    assert all(isinstance(r, GroupMembers) for r in res[first_member : twin_host_end + 1])
 
 
 def test_tw_connect_comes_after_twin_host(tmp_path):
@@ -127,7 +119,7 @@ def test_tw_connect_comes_after_twin_host(tmp_path):
     res = GateRole(gate_of()).resources(host)
     names = [r.describe() for r in res]
     assert names.index("directory /usr/local/lib/tw") > names.index("members of usrx-bb")
-    assert names[-1] == "directory /usr/local/lib/tw"
+    assert names[-1] == "file /etc/sudoers.d/tw-connect"
 
 
 @pytest.mark.parametrize("family", FAMILIES)
@@ -138,9 +130,11 @@ def test_second_apply_changes_nothing(tmp_path, family):
     assert first.totals().add > 0
     assert apply_plan(first).failed is None
     for r in role.resources(host):
-        if isinstance(r, TreeAcl):
-            continue
-        if isinstance(r, User):
+        if isinstance(r, File):
+            host.fs.put(r.path, r.content, int(r.mode, 8), (r.owner, r.group))
+        elif isinstance(r, TreeAcl):
+            pass  # the homes are empty: nothing to carry an ACL
+        elif isinstance(r, User):
             host.runner.set_state(
                 f"getent passwd {r.name}",
                 0,
