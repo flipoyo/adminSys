@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Connect a person to a twin on a GATE host.
+#   tw-connect <TW> [<i>]              as-usrx profile: interprets .config/<recipe>.cgs
+#   tw-connect <TW> [<i>] dev <str>    as-devx profile: interprets .config/<recipe>-dev-<str>.cgs
+# <TW> is the twin's name (its project name), <i> its generation (integer >= 1). With no <i>
+# the twin is its latest generation. The account is ht-<TW>-<i>, or ht-<TW> with no <i>; the
+# recipe is the account without its "ht-" prefix.
+# Installed as /usr/local/bin/tw-connect. The real control is sudo (/etc/sudoers.d/tw-connect);
+# the profile tests below only give a readable error message.
+set -euo pipefail
+usage() { echo "usage: tw-connect <TW> [<i>] [dev <str>]" >&2; exit 2; }
+[ $# -ge 1 ] || usage
+tw="$1"; shift
+[[ "$tw" =~ ^[a-z][a-z0-9]*$ ]] || { echo "invalid twin name: $tw (lowercase letters and digits)" >&2; exit 2; }
+gen=""
+if [ $# -ge 1 ] && [ "$1" != dev ]; then
+  gen="$1"; shift
+  [[ "$gen" =~ ^[1-9][0-9]*$ ]] || { echo "invalid generation: $gen (integer >= 1)" >&2; exit 2; }
+fi
+mode=usr; str=""
+if [ $# -gt 0 ]; then
+  [ $# -eq 2 ] && [ "$1" = dev ] || usage
+  mode=dev; str="$2"
+  [[ "$str" =~ ^[a-z0-9][a-z0-9-]{0,30}$ ]] || { echo "invalid str: $str" >&2; exit 2; }
+fi
+recipe="$tw"
+[ -z "$gen" ] || recipe="$tw-$gen"
+acct="ht-$recipe"
+getent passwd "$acct" >/dev/null || {
+  echo "$acct does not exist on $(hostname -s): ask for a twin (ticket demande-tw in protoTw)." >&2; exit 3; }
+has() { id -nG | tr ' ' '\n' | grep -qx "$1"; }
+if [ "$mode" = dev ]; then
+  has as-devx || { echo "profile as-devx required for dev mode" >&2; exit 4; }
+  exec sudo -u "$acct" -g "devx-$acct" -H /usr/local/lib/tw/tw-serve "$acct" "$recipe" dev "$str"
+else
+  has as-usrx || { echo "profile as-usrx required" >&2; exit 4; }
+  exec sudo -u "$acct" -g "usrx-$acct" -H /usr/local/lib/tw/tw-serve "$acct" "$recipe" usr
+fi
