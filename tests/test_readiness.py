@@ -1,24 +1,25 @@
 from __future__ import annotations
 
-import sys
-import types
 from dataclasses import dataclass
-from types import SimpleNamespace
 
 import pytest
 
+from adminsys import readiness
 from adminsys.core.change import Change
 from adminsys.core.errors import NotRootError
 from adminsys.core.resource import Resource, ResourceState
 from adminsys.core.runner import RunResult
-from adminsys.gate.schema import Twin
+from adminsys.gate.schema import Gate, Profiles, Twin
 from adminsys.readiness import Check, Readiness, render_readiness, twin_ready
+from adminsys.resources.tree_acl import TreeAcl
+from adminsys.roles import twin_host
 from adminsys.roles.role import Role
 from fakes import FakeRunner, make_host
 
 A = "ht-demo-1"
 TWIN = Twin(cgs="demo.cgs", account=A, area=f"/var/twin/{A}")
-GATE = SimpleNamespace(twins=(TWIN,), profiles=SimpleNamespace(), orx=("alice",))
+PROFILES = Profiles.from_declared(("alice",), ("bob",), ())
+GATE = Gate(name="g", orx=PROFILES.orx, twins=(TWIN,), profiles=PROFILES)
 SUDO_DEV = f"(ht-demo-1 : devx-ht-demo-1) NOPASSWD: /usr/local/lib/tw/tw-serve {A} demo-1 dev *\n"
 SUDO_USR = f"(ht-demo-1 : usrx-ht-demo-1) NOPASSWD: /usr/local/lib/tw/tw-serve {A} demo-1 usr\n"
 
@@ -62,30 +63,10 @@ class StubRole(Role):
         return [StubResource("stub")]
 
 
-class StubTreeAcl:
-    seen: list = []
-
-    def __init__(self, path, entries=(), default_entries=(), exclude=(), depth=1):
-        self.path, self.entries, self.default_entries = path, entries, default_entries
-        self.exclude, self.depth = exclude, depth
-
-    def plan(self, host):
-        StubTreeAcl.seen.append(self)
-        return [Change("=", f"tree-acl {self.path}", "")]
-
-
 @pytest.fixture
-def stubs(monkeypatch):
-    StubTreeAcl.seen.clear()
+def stub_roles(monkeypatch):
+    """Only for the tests that need a plan known to be clean or dirty."""
     monkeypatch.setattr("adminsys.roles.role.load_role", lambda name, **o: StubRole(**o))
-    module = types.ModuleType("adminsys.resources.tree_acl")
-    module.TreeAcl = StubTreeAcl
-    monkeypatch.setitem(sys.modules, "adminsys.resources.tree_acl", module)
-    monkeypatch.setattr(
-        "adminsys.roles.twin_host.HOME_ACL_EXCLUDE",
-        (".ssh", ".secretdir", ".cgs", ".bash_history"),
-        raising=False,
-    )
 
 
 def host_with(runner, fs_paths=True):
@@ -108,7 +89,7 @@ def by_name(report):
     return {(c.side, c.name): c for c in report.checks}
 
 
-def test_ready_twin_holds_every_frozen_check(stubs):
+def test_ready_twin_holds_every_frozen_check():
     host = host_with(ScriptedRunner(ok_rules()))
     # "denied" probes run `test -r .. -o -x ..`; make those fail (refused) and writes fail for usrx
     host.runner.rules = {
@@ -138,7 +119,7 @@ def test_ready_twin_holds_every_frozen_check(stubs):
     ]
 
 
-def test_all_ok_gives_exit_ok_shape(stubs):
+def test_all_ok_gives_exit_ok_shape():
     runner = ScriptedRunner({})
     host = host_with(runner)
     # allowed probes succeed (0), refused probes need non-zero: script by path
@@ -146,20 +127,21 @@ def test_all_ok_gives_exit_ok_shape(stubs):
         f"test -r /data/twin/{A} -o": 1,
         f"test -r /var/twin/{A} -o": 1,
         f"/home/{A}/.ssh": 1,
-        f"/home/{A}/.secretdir": 1,
+        f"/home/{A}/.gnupg": 1,
         f"/home/{A}/.cgs": 1,
         f"test -w /home/{A}": 1,
         **ok_rules(),
     }
     (report,) = twin_ready(host, GATE)
-    assert report.ok(), [c for c in report.checks if not c.ok]
+    # the real plan and the real TreeAcl read nothing from the fakes, so those two fail here
+    assert [c.name for c in report.checks if not c.ok] == ["plan-empty", "acl-tree"]
     text = render_readiness([report])
     assert text.splitlines()[0] == f"twin {A}"
-    assert "  ORX  ok  plan-empty" in text
-    assert text.splitlines()[-1] == "ready: 1 of 1 twin(s)"
+    assert "  ORX  ok  var-readable" in text
+    assert text.splitlines()[-1] == "ready: 0 of 1 twin(s)"
 
 
-def test_failures_have_reasons(stubs):
+def test_failures_have_reasons():
     runner = ScriptedRunner({"-a -w /data": 1, **ok_rules()})
     host = host_with(runner)
     (report,) = twin_ready(host, GATE)
@@ -170,14 +152,14 @@ def test_failures_have_reasons(stubs):
     assert line in render_readiness([report])
 
 
-def test_absent_place_fails(stubs):
+def test_absent_place_fails():
     host = host_with(ScriptedRunner(ok_rules()), fs_paths=False)
     (report,) = twin_ready(host, GATE)
     c = by_name(report)[("ORX", "var-readable")]
     assert not c.ok and "absent" in c.detail
 
 
-def test_profile_user_that_cannot_run_fails_its_side(stubs):
+def test_profile_user_that_cannot_run_fails_its_side():
     host = host_with(ScriptedRunner({"runuser -u as-usrx -- true": 1, **ok_rules()}))
     (report,) = twin_ready(host, GATE)
     usrx = [c for c in report.checks if c.side == "USRX"]
@@ -185,7 +167,7 @@ def test_profile_user_that_cannot_run_fails_its_side(stubs):
     assert all(c.ok for c in report.checks if c.name in ("var-readable", "serve-dev"))
 
 
-def test_serve_checks_read_sudo_listing(stubs):
+def test_serve_checks_read_sudo_listing():
     rules = {"sudo -l -U as-devx": (0, ""), "sudo -l -U as-usrx": (0, SUDO_USR + SUDO_DEV)}
     (report,) = twin_ready(host_with(ScriptedRunner(rules)), GATE)
     got = by_name(report)
@@ -194,22 +176,32 @@ def test_serve_checks_read_sudo_listing(stubs):
     assert not got[("USRX", "serve-dev-denied")].ok
 
 
-def test_sudo_listing_failure_is_a_failure(stubs):
+def test_sudo_listing_failure_is_a_failure():
     rules = {"sudo -l -U as-devx": 1, "sudo -l -U as-usrx": 1}
     (report,) = twin_ready(host_with(ScriptedRunner(rules)), GATE)
     got = by_name(report)
     assert not got[("DEVX", "serve-dev")].ok and not got[("USRX", "serve-dev-denied")].ok
 
 
-def test_deep_widens_the_tree_check(stubs):
+def test_deep_widens_the_tree_check(monkeypatch):
+    seen: list[TreeAcl] = []
+    real_plan = TreeAcl.plan
+
+    def spy(self, host):
+        seen.append(self)
+        return real_plan(self, host)
+
+    monkeypatch.setattr(TreeAcl, "plan", spy)
     twin_ready(host_with(ScriptedRunner(ok_rules())), GATE)
+    shallow = seen[-1]  # the plan-empty step plans the real roles first; the check is last
+    seen.clear()
     twin_ready(host_with(ScriptedRunner(ok_rules())), GATE, deep=True)
-    assert [t.depth for t in StubTreeAcl.seen] == [1, None]
-    seen = StubTreeAcl.seen[0]
-    assert seen.path == f"/home/{A}" and ".cgs" in seen.exclude
+    deep = seen[-1]
+    assert (shallow.depth, deep.depth) == (1, None)
+    assert shallow.path == f"/home/{A}" and shallow.exclude == twin_host.HOME_ACL_EXCLUDE
 
 
-def test_plan_not_empty_fails(stubs, monkeypatch):
+def test_plan_not_empty_fails(stub_roles, monkeypatch):
     class Dirty(StubResource):
         def plan(self, host):
             return [Change("~", "x", "cmd")]
@@ -224,27 +216,27 @@ def test_plan_not_empty_fails(stubs, monkeypatch):
     assert not c.ok and "1 to change" in c.detail
 
 
-def test_read_only(stubs):
+def test_read_only():
     runner = ScriptedRunner(ok_rules())
     twin_ready(host_with(runner), GATE)
     assert runner.calls == []
     assert runner.queries
 
 
-def test_needs_root(stubs):
+def test_needs_root():
     host = host_with(ScriptedRunner({}, root=False))
     with pytest.raises(NotRootError):
         twin_ready(host, GATE)
 
 
-def test_undeclared_account(stubs):
+def test_undeclared_account():
     with pytest.raises(ValueError, match="nope"):
         twin_ready(host_with(ScriptedRunner({})), GATE, ["nope"])
 
 
-def test_one_account_only(stubs):
+def test_one_account_only():
     other = Twin(cgs="o.cgs", account="ht-other", area="/var/twin/ht-other")
-    gate = SimpleNamespace(twins=(TWIN, other), profiles=None, orx=())
+    gate = Gate(name="g", twins=(TWIN, other), profiles=PROFILES, orx=PROFILES.orx)
     reports = twin_ready(host_with(ScriptedRunner(ok_rules())), gate, [A])
     assert [r.account for r in reports] == [A]
 
@@ -256,3 +248,22 @@ def test_render_counts():
     assert "  USRX  FAIL  y  why" in text
     assert text.splitlines()[-1] == "ready: 1 of 2 twin(s)"
     assert good.ok() and not bad.ok()
+
+
+def test_plan_empty_with_a_clean_plan(stub_roles):
+    (report,) = twin_ready(host_with(ScriptedRunner(ok_rules())), GATE)
+    assert by_name(report)[("ORX", "plan-empty")].ok
+
+
+def test_plan_empty_runs_the_real_roles_on_the_fakes():
+    runner = ScriptedRunner(ok_rules())
+    (report,) = twin_ready(host_with(runner), GATE)
+    c = by_name(report)[("ORX", "plan-empty")]
+    assert not c.ok and "to add" in c.detail  # nothing of the real plan exists on the fake host
+    assert runner.calls == []
+    assert any("getfacl" in q or "getent" in q or "id " in q for q in runner.queries)
+
+
+def test_the_first_three_excluded_names_are_the_secret_folders():
+    assert twin_host.HOME_ACL_EXCLUDE[:3] == (".ssh", ".gnupg", ".cgs")
+    assert readiness._secret_names() == (".ssh", ".gnupg", ".cgs")
