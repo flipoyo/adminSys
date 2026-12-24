@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -12,7 +14,7 @@ from adminsys.core.runner import RunResult
 from adminsys.gate.schema import Gate, Profiles, Twin
 from adminsys.readiness import Check, Readiness, render_readiness, twin_ready
 from adminsys.resources.tree_acl import TreeAcl
-from adminsys.roles import twin_host
+from adminsys.roles import tw_connect, twin_host
 from adminsys.roles.role import Role
 from fakes import FakeRunner, make_host
 
@@ -20,8 +22,12 @@ A = "ht-demo-1"
 TWIN = Twin(cgs="demo.cgs", account=A, area=f"/var/twin/{A}")
 PROFILES = Profiles.from_declared(("alice",), ("bob",), ())
 GATE = Gate(name="g", orx=PROFILES.orx, twins=(TWIN,), profiles=PROFILES)
-SUDO_DEV = f"(ht-demo-1 : devx-ht-demo-1) NOPASSWD: /usr/local/lib/tw/tw-serve {A} demo-1 dev *\n"
-SUDO_USR = f"(ht-demo-1 : usrx-ht-demo-1) NOPASSWD: /usr/local/lib/tw/tw-serve {A} demo-1 usr\n"
+# What `sudo -l -U as-usrx` says: the Defaults line names tw-gate whoever asks.
+SUDO_DEFAULTS = "Defaults!/usr/local/lib/tw/tw-gate env_reset\n"
+SUDO_GATE = SUDO_DEFAULTS + "    (root) NOPASSWD: /usr/local/lib/tw/tw-gate *\n"
+SERVING = SimpleNamespace(
+    name="g", orx=PROFILES.orx, twins=(TWIN,), profiles=PROFILES, serve=SimpleNamespace(), keys=()
+)
 
 
 class ScriptedRunner(FakeRunner):
@@ -79,10 +85,7 @@ def host_with(runner, fs_paths=True):
 
 
 def ok_rules():
-    return {
-        "sudo -l -U as-devx": (0, SUDO_DEV),
-        "sudo -l -U as-usrx": (0, SUDO_USR),
-    }
+    return {"sudo -l -U as-usrx": (0, SUDO_GATE)}
 
 
 def by_name(report):
@@ -109,13 +112,10 @@ def test_ready_twin_holds_every_frozen_check():
         ("DEVX", "home-readable"),
         ("DEVX", "home-secrets-denied"),
         ("DEVX", "var-denied"),
-        ("DEVX", "serve-dev"),
         ("USRX", "data-denied"),
         ("USRX", "var-denied"),
         ("USRX", "home-readable"),
         ("USRX", "home-not-writable"),
-        ("USRX", "serve-usr"),
-        ("USRX", "serve-dev-denied"),
     ]
 
 
@@ -164,23 +164,171 @@ def test_profile_user_that_cannot_run_fails_its_side():
     (report,) = twin_ready(host, GATE)
     usrx = [c for c in report.checks if c.side == "USRX"]
     assert usrx and all(not c.ok and "as-usrx" in c.detail for c in usrx)
-    assert all(c.ok for c in report.checks if c.name in ("var-readable", "serve-dev"))
+    others = [c for c in report.checks if c.side != "USRX"]
+    assert all(c.ok for c in others if c.name in ("var-readable", "home-readable"))
 
 
-def test_serve_checks_read_sudo_listing():
-    rules = {"sudo -l -U as-devx": (0, ""), "sudo -l -U as-usrx": (0, SUDO_USR + SUDO_DEV)}
-    (report,) = twin_ready(host_with(ScriptedRunner(rules)), GATE)
-    got = by_name(report)
-    assert not got[("DEVX", "serve-dev")].ok
-    assert got[("USRX", "serve-usr")].ok
-    assert not got[("USRX", "serve-dev-denied")].ok
+def serving(**changes):
+    return SimpleNamespace(**{**vars(SERVING), **changes})
 
 
-def test_sudo_listing_failure_is_a_failure():
-    rules = {"sudo -l -U as-devx": 1, "sudo -l -U as-usrx": 1}
-    (report,) = twin_ready(host_with(ScriptedRunner(rules)), GATE)
-    got = by_name(report)
-    assert not got[("DEVX", "serve-dev")].ok and not got[("USRX", "serve-dev-denied")].ok
+@pytest.mark.parametrize(
+    "listing",
+    [SUDO_GATE, "    (root) NOPASSWD: /usr/local/lib/tw/tw-gate\n"],
+    ids=["sudo", "sudo-rs"],
+)
+def test_a_serving_gate_has_one_host_report(stub_roles, listing):
+    runner = ScriptedRunner({"sudo -l -U as-usrx": (0, listing)})
+    twin, host = twin_ready(host_with(runner), SERVING)
+    assert twin.account == A and "gate-usr" not in [c.name for c in twin.checks]
+    assert host.account == "(serve)"
+    assert [(c.side, c.name, c.ok) for c in host.checks] == [
+        ("ORX", "plan-empty", True),
+        ("USRX", "gate-usr", True),
+        ("ORX", "cgs-env", True),
+        ("ORX", "genkey-env", False),  # no sshKeyGen folder on the fake host
+    ]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        (0, ""),
+        (0, SUDO_DEFAULTS),
+        (0, "    (root) NOPASSWD: /usr/local/lib/tw/tw-gate-other *\n"),
+        (0, "    (as-orx) NOPASSWD: /usr/local/lib/tw/tw-gate *\n"),
+        (0, "    (root) NOPASSWD: /usr/local/lib/tw/tw-gate demo\n"),
+        (1, SUDO_GATE),
+    ],
+)
+def test_gate_usr_needs_the_rule(stub_roles, answer):
+    runner = ScriptedRunner({"sudo -l -U as-usrx": answer})
+    host = twin_ready(host_with(runner), SERVING)[-1]
+    assert not by_name(host)[("USRX", "gate-usr")].ok and not host.ok()
+
+
+def test_a_serving_gate_without_a_twin_is_checked(stub_roles):
+    runner = ScriptedRunner({"sudo -l -U as-usrx": (0, "")})
+    reports = twin_ready(host_with(runner), serving(twins=()))
+    assert [r.account for r in reports] == ["(serve)"]
+    assert render_readiness(reports).splitlines()[-1] == "ready: 0 of 1 twin(s)"
+
+
+CHECKOUT = "/opt/adminSys"
+CGITSYNC = f"{CHECKOUT}/.pixi/envs/cgs/bin/cgitsync"
+GENKEY_PYTHON = f"{CHECKOUT}/sshKeyGen/.pixi/envs/default/bin/python"
+
+
+def environments(monkeypatch, rules=None, sshkeygen=True):
+    """The host report of a serving GATE installed at CHECKOUT, and its runner."""
+    monkeypatch.setenv("ADMINSYS_ROOT", CHECKOUT)
+    runner = ScriptedRunner({**ok_rules(), **(rules or {})})
+    host = host_with(runner)
+    if sshkeygen:
+        host.fs.put(f"{CHECKOUT}/sshKeyGen/pixi.toml")
+    return twin_ready(host, serving(twins=()))[0], runner
+
+
+def test_both_environments_are_probed_as_orx_and_nothing_is_run(stub_roles, monkeypatch):
+    report, runner = environments(monkeypatch)
+    assert report.ok()
+    assert f"runuser -u as-orx -- bash -c 'test -x {CGITSYNC}'" in runner.queries
+    assert f"runuser -u as-orx -- {GENKEY_PYTHON} -I -B -c 'import sshKeyGen'" in runner.queries
+    assert runner.calls == []
+
+
+@pytest.mark.parametrize(
+    ("rules", "name", "line"),
+    [
+        (
+            {f"test -x {CGITSYNC}": 1},
+            "cgs-env",
+            f"  ORX  FAIL  cgs-env  as-orx cannot run {CGITSYNC}: "
+            f"as root, cd {CHECKOUT} && pixi install -e cgs",
+        ),
+        (
+            {"import sshKeyGen": 1},
+            "genkey-env",
+            f"  ORX  FAIL  genkey-env  as-orx cannot import sshKeyGen with {GENKEY_PYTHON}: "
+            f"as root, cd {CHECKOUT}/sshKeyGen && pixi install",
+        ),
+    ],
+)
+def test_a_missing_environment_names_its_command(stub_roles, monkeypatch, rules, name, line):
+    report, _ = environments(monkeypatch, rules)
+    assert [c.name for c in report.checks if not c.ok] == [name]
+    assert line in render_readiness([report]).splitlines()
+
+
+def test_an_absent_sshkeygen_says_how_to_get_it(stub_roles, monkeypatch):
+    report, _ = environments(monkeypatch, sshkeygen=False)
+    assert (
+        f"  ORX  FAIL  genkey-env  {CHECKOUT}/sshKeyGen is absent: install with "
+        f".config/asys.cgs, then as root, cd {CHECKOUT}/sshKeyGen && pixi install"
+    ) in render_readiness([report]).splitlines()
+
+
+def test_tw_keys_runs_the_python_that_is_checked():
+    script = (Path(__file__).parents[1] / "share" / "tw" / "tw-keys").read_text()
+    assert f'"@ADMINSYS_ROOT@/{tw_connect.GENKEY_PYTHON}" -I -m sshKeyGen' in script
+
+
+def test_an_asked_account_gets_no_host_report(stub_roles):
+    reports = twin_ready(host_with(ScriptedRunner(ok_rules())), SERVING, [A])
+    assert [r.account for r in reports] == [A]
+
+
+def test_no_serve_no_host_report():
+    (report,) = twin_ready(host_with(ScriptedRunner(ok_rules())), GATE)
+    assert "gate-usr" not in [c.name for c in report.checks]
+    assert twin_ready(host_with(ScriptedRunner({})), Gate(name="g")) == []
+
+
+def loaded_roles(monkeypatch, gate, dirty=""):
+    """The options plan-empty gives each role, and its verdict; the role `dirty` has a change."""
+    seen = {}
+
+    class Dirty(StubResource):
+        def plan(self, host):
+            return [Change("+", "x", "cmd")]
+
+    class DirtyRole(StubRole):
+        def resources(self, host):
+            return [Dirty("d")]
+
+    def load(name, **options):
+        seen[name] = options
+        return DirtyRole() if name == dirty else StubRole()
+
+    monkeypatch.setattr("adminsys.roles.role.load_role", load)
+    reports = twin_ready(host_with(ScriptedRunner(ok_rules())), gate)
+    return seen, by_name(reports[0])[("ORX", "plan-empty")].ok
+
+
+KEYS = (("alice", ("ssh-ed25519 AAAA a",)),)
+
+
+def test_plan_empty_plans_the_serving_roles(monkeypatch):
+    seen, ok = loaded_roles(monkeypatch, serving(keys=KEYS))
+    assert ok and list(seen) == ["twin-host", "tw-connect", "host-entry"]
+    assert seen["twin-host"]["serve"] is True
+    assert seen["tw-connect"] == {"twins": (TWIN,), "serve": SERVING.serve}
+    assert seen["host-entry"] == {"serve": True, "profiles": PROFILES, "keys": KEYS}
+
+
+def test_plan_empty_plans_host_entry_for_keys_alone(monkeypatch):
+    seen, _ = loaded_roles(monkeypatch, serving(serve=None, keys=KEYS))
+    assert "serve" not in seen["twin-host"] and seen["host-entry"]["serve"] is False
+
+
+def test_plan_empty_without_serve_or_keys(monkeypatch):
+    seen, _ = loaded_roles(monkeypatch, GATE)
+    assert list(seen) == ["twin-host", "tw-connect"] and "serve" not in seen["twin-host"]
+
+
+@pytest.mark.parametrize("role", ["twin-host", "tw-connect", "host-entry"])
+def test_a_change_of_any_role_fails_plan_empty(monkeypatch, role):
+    assert not loaded_roles(monkeypatch, serving(), dirty=role)[1]
 
 
 def test_deep_widens_the_tree_check(monkeypatch):

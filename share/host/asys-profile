@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# asys-profile: print the profile of the caller, from its groups (AdditionalSpecs 8.17.8).
+# orx, devx or usrx (exit 0), else unregistered (exit 3). No argument (exit 2).
+set -eu
+
+if [ "$#" -ne 0 ]; then
+  echo "usage: asys-profile" >&2
+  exit 2
+fi
+
+groups=" $(id -nG) "
+for profile in orx devx usrx; do
+  case "$groups" in
+    *" as-$profile "*)
+      echo "$profile"
+      exit 0
+      ;;
+  esac
+done
+echo unregistered
+exit 3

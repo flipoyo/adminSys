@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# The one command sudo gives as-usrx: runs as root, started by tw-connect.
+# Installed as /usr/local/lib/tw/tw-gate (root, 0755). sudo's "*" matches anything, so the
+# argument is checked again. Nothing else is taken from the caller: no path, option or variable.
+set -euo pipefail
+export LC_ALL=C
+[ $# -eq 1 ] || { echo "internal usage: tw-gate NAME" >&2; exit 2; }
+[[ "$1" =~ ^[a-z][a-z0-9]*$ ]] || { echo "invalid twin name (lowercase letters and digits)" >&2; exit 2; }
+exec "@ADMINSYS_ROOT@/.pixi/envs/py/bin/python" -I -B -m adminsys tw-connect "$1"

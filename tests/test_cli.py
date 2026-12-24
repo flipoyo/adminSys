@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import sys
 from types import SimpleNamespace
 
@@ -88,6 +89,7 @@ def test_apply_without_terminal_refuses(monkeypatch):
 # ready twin cannot be built on the fakes.
 
 from adminsys.gate.schema import Gate, Profiles, Twin  # noqa: E402
+from adminsys.resources.run import Run  # noqa: E402
 from fakes import make_host  # noqa: E402
 
 TWIN = Twin(cgs="demo.cgs", account="ht-demo-1", area="/var/twin/ht-demo-1")
@@ -186,12 +188,20 @@ def test_rebuild_host_requires_ref():
     assert cli.main(["rebuild", "host"]) == 2
 
 
-def test_rebuild_twin_finds_the_twin(verbs):
-    verbs.host.fs.put("/usr/local/lib/tw/tw-serve", "x")
+def test_rebuild_twin_finds_the_twin(verbs, monkeypatch):
+    """The role's own command is the role's test; here: which twin and which dev string."""
+    seen = []
+
+    def load(name, **options):
+        seen.append((name, options))
+        role = SimpleNamespace(name=name)
+        role.resources = lambda host: [Run("rebuild", "stub-rebuild")]
+        return role
+
+    monkeypatch.setattr("adminsys.roles.role.load_role", load)
     assert cli.main(["rebuild", "twin", "ht-demo-1", "g.toml", "--dev", "x1", "--yes"]) == 0
-    assert verbs.runner.calls == [
-        "sudo -u ht-demo-1 -g devx-ht-demo-1 -H /usr/local/lib/tw/tw-serve ht-demo-1 demo-1 dev x1"
-    ]
+    assert seen == [("rebuild-twin", {"twin": TWIN, "dev": "x1"})]
+    assert verbs.runner.calls == ["stub-rebuild"]
 
 
 def test_rebuild_twin_unknown_account_is_usage(verbs, capsys):
@@ -203,15 +213,32 @@ def test_rebuild_bad_ref_is_usage(verbs):
     assert cli.main(["rebuild", "host", "--ref", "a;b", "--yes"]) == 2
 
 
+def test_the_help_of_rebuild_does_not_name_tw_serve(capsys):
+    for argv in (["--help"], ["rebuild", "--help"], ["rebuild", "twin", "--help"]):
+        assert cli.main(argv) == 0
+        out = capsys.readouterr().out
+        assert "twin" in out and "tw-serve" not in out
+
+
 def test_rebuild_needs_a_target():
     assert cli.main(["rebuild"]) == 2
 
 
-def test_plan_gives_the_options_to_twin_host_and_tw_connect(verbs, capsys):
+def test_plan_gives_the_options_to_twin_host_and_tw_connect(verbs, monkeypatch, capsys):
+    from adminsys.roles import role
+
+    seen, real = {}, role.load_role
+
+    def load(name, **options):
+        seen[name] = options
+        return real(name, **options)
+
+    monkeypatch.setattr(role, "load_role", load)
     verbs.gate = _gate(("twin-host", "tw-connect"))
     assert cli.main(["plan", "g.toml"]) == 0
-    out = capsys.readouterr().out
-    assert "alice" in out and "/etc/sudoers.d/tw-connect" in out
+    assert "alice" in capsys.readouterr().out
+    assert seen["tw-connect"] == {"twins": (TWIN,)}
+    assert seen["twin-host"] == {"twins": (TWIN,), "profiles": PROFILES, "orx": PROFILES.orx}
     assert verbs.runner.calls == []
 
 
@@ -263,3 +290,404 @@ def test_twin_ready_exit_4_on_the_real_checks_of_an_empty_host(verbs, capsys):
 def test_twin_ready_not_root_is_3(verbs):
     verbs.runner.root = False
     assert cli.main(["twin-ready", "g.toml"]) == 3
+
+
+# -- GateServe (8.17.9, lane CLI) --------------------------------------------------------------
+# SERVE and REG are replaced at _serve_api and _register_api, the only two ways cli reaches them.
+
+ANSWER = 'tw = "ht-synthcase"\ni = 1\n'
+
+
+class StubServeError(cli.AdminSysError):
+    def __init__(self, message, code):
+        super().__init__(message)
+        self.code = code
+
+
+@pytest.fixture
+def serving(verbs, monkeypatch):
+    monkeypatch.setenv("SUDO_USER", "carol")
+    state = SimpleNamespace(calls=[], error=None, data="", runner=verbs.runner, host=verbs.host)
+
+    def serve(name, login, host):
+        print("noise of a lane")  # must not reach stdout
+        state.calls.append(("serve", name, login, host))
+        if state.error:
+            raise state.error
+        return SimpleNamespace(answer=ANSWER, data=state.data)
+
+    def install(name, host):
+        state.calls.append(("install", name, host))
+        if state.error:
+            raise state.error
+
+    def serve_script(name, settings):
+        if name != "synthcase":
+            raise StubServeError(f"unknown twin {name}", 5)
+        return f"# serve {name} {settings}\n"
+
+    api = SimpleNamespace(
+        ServeError=StubServeError,
+        serve=serve,
+        install=install,
+        serve_script=serve_script,
+        load_settings=lambda fs: "SETTINGS",
+    )
+    monkeypatch.setattr(cli, "_serve_api", lambda: api)
+    return state
+
+
+def test_help_lists_the_gate_verbs(capsys):
+    assert cli.main(["--help"]) == 0
+    out = capsys.readouterr().out
+    for word in ("tw-connect", "register", "unregister", "served twins"):
+        assert word in out
+    assert cli.main(["twin", "--help"]) == 0
+    assert "install" in capsys.readouterr().out
+
+
+def test_tw_connect_prints_the_answer_and_nothing_else(serving, capsys):
+    assert cli.main(["tw-connect", "synthcase"]) == 0
+    captured = capsys.readouterr()
+    assert captured.out == ANSWER
+    assert "noise" in captured.err
+    assert serving.calls == [("serve", "synthcase", "carol", serving.host)]
+
+
+def test_tw_connect_leaves_the_data_place_to_serve(serving, capsys):
+    serving.data = "/data/synthcase-1"  # serve() itself tells a DEVX: once, not twice
+    assert cli.main(["tw-connect", "synthcase"]) == 0
+    captured = capsys.readouterr()
+    assert captured.out == ANSWER and "/data/synthcase-1" not in captured.err
+
+
+@pytest.mark.parametrize("code", [1, 3, 5, 6])
+@pytest.mark.parametrize("argv", [["tw-connect", "synthcase"], ["twin", "install", "synthcase"]])
+def test_a_serve_error_gives_its_code_and_an_empty_stdout(serving, capsys, argv, code):
+    serving.error = StubServeError("why not", code)
+    assert cli.main(argv) == code
+    captured = capsys.readouterr()
+    assert captured.out == "" and "why not" in captured.err and "Traceback" not in captured.err
+
+
+@pytest.mark.parametrize("argv", [["tw-connect", "synthcase"], ["twin", "install", "synthcase"]])
+def test_serving_without_root_is_3(serving, capsys, argv):
+    serving.runner.root = False
+    assert cli.main(argv) == 3
+    captured = capsys.readouterr()
+    assert captured.out == "" and "root" in captured.err
+    assert serving.calls == []
+
+
+@pytest.mark.parametrize("login", [None, "", "root"])
+def test_tw_connect_without_a_person_is_3(serving, monkeypatch, capsys, login):
+    if login is None:
+        monkeypatch.delenv("SUDO_USER")
+    else:
+        monkeypatch.setenv("SUDO_USER", login)
+    assert cli.main(["tw-connect", "synthcase"]) == 3
+    assert "SUDO_USER" in capsys.readouterr().err
+    assert serving.calls == []
+
+
+@pytest.mark.parametrize("name", ["Synth", "1a", "a-1", "a/b", "", "a b", "a\n"])
+def test_a_bad_name_is_usage(serving, capsys, name):
+    for argv in (["tw-connect", name], ["twin", "install", name]):
+        assert cli.main(argv) == 2
+        assert "bad NAME" in capsys.readouterr().err
+    assert serving.calls == []
+
+
+def test_twin_install_installs(serving, monkeypatch):
+    monkeypatch.delenv("SUDO_USER")
+    assert cli.main(["twin", "install", "synthcase"]) == 0
+    assert serving.calls == [("install", "synthcase", serving.host)]
+
+
+@pytest.mark.parametrize("argv", [["tw-connect"], ["twin", "install"]])
+def test_serve_dry_run_needs_no_root_and_serves_nothing(serving, monkeypatch, capsys, argv):
+    serving.runner.root = False
+    monkeypatch.delenv("SUDO_USER")
+    assert cli.main([*argv, "synthcase", "--dry-run"]) == 0
+    assert capsys.readouterr().out == "# serve synthcase SETTINGS\n"
+    assert cli.main([*argv, "other", "--dry-run"]) == 5
+    assert capsys.readouterr().out == ""
+    assert serving.calls == []
+
+
+def test_the_two_apis_import_their_modules(monkeypatch):
+    monkeypatch.setattr(cli.importlib, "import_module", lambda name: name)
+    assert cli._serve_api() == "adminsys.gate.serve"
+    assert cli._register_api() == "adminsys.gate.register"
+
+
+def test_role_options_of_a_serving_gate():
+    serve = object()
+    gate = SimpleNamespace(twins=("t",), profiles="p", orx=("o",), serve=serve)
+    assert cli._role_options("tw-connect", gate) == {"twins": ("t",), "serve": serve}
+    assert cli._role_options("twin-host", gate)["serve"] is True
+    gate.serve = None
+    assert cli._role_options("tw-connect", gate) == {"twins": ("t",)}
+    assert "serve" not in cli._role_options("twin-host", gate)
+
+
+def test_role_options_of_host_entry():
+    keys = (("carol", ("k",)),)
+    gate = SimpleNamespace(profiles="p", serve=object(), keys=keys)
+    assert cli._role_options("host-entry", gate) == {"serve": True, "profiles": "p", "keys": keys}
+    plain = Gate(name="g")  # no [serve], no [keys]
+    assert cli._role_options("host-entry", plain) == {
+        "serve": False,
+        "profiles": Profiles(),
+        "keys": (),
+    }
+
+
+def test_role_options_of_a_role_without_a_gate():
+    assert cli._role_options("base", None) == {}
+
+
+def test_host_entry_needs_a_gate(capsys):
+    assert cli.main(["plan", "--role", "host-entry"]) == 2
+    assert "needs a GATE.toml" in capsys.readouterr().err
+
+
+OLD_GATE = '[gate]\nname = "g"\n[host]\nusrx = ["carol"]\n'
+NEW_GATE = '[gate]\nname = "g"\n[host]\nusrx = ["carol", "dave"]\n'
+
+
+@pytest.fixture
+def registry(verbs, monkeypatch, tmp_path):
+    gate = tmp_path / "gate.toml"
+    gate.write_text(OLD_GATE)
+    request = tmp_path / "request.toml"
+    request.write_text("the request")
+    events = verbs.runner.calls  # commands and "save", in order
+    state = SimpleNamespace(
+        gate=gate, request=request, calls=[], saved=[], events=events, runner=verbs.runner
+    )
+    state.refused = set()  # names of the roles whose plan refuses
+
+    class StubRequest:
+        @classmethod
+        def from_toml(cls, text):
+            if text != "the request":
+                raise ValueError("kind is not tw-connect")
+            return "REQUEST"
+
+    def register(path, request, profile="usrx", login=""):
+        state.calls.append(("register", path, request, profile, login))
+        return SimpleNamespace(
+            path=path, login="dave", profile=profile, fingerprints=("SHA256:abc",), text=NEW_GATE
+        )
+
+    def unregister(path, login):
+        state.calls.append(("unregister", path, login))
+        return SimpleNamespace(
+            path=path, login=login, profile="usrx", fingerprints=(), text=OLD_GATE
+        )
+
+    def role(name, command):
+        def resources(host):
+            requires = ("/absent",) if name in state.refused else ()
+            return [Run(name, command, requires)]
+
+        return SimpleNamespace(name=name, resources=resources)
+
+    def make_roles(names, gate):
+        state.calls.append(("roles", tuple(names), gate.profiles.usrx))
+        return [role("gate", "stub-gate")]
+
+    def save(edit):
+        state.saved.append(edit.text)
+        events.append("save")
+
+    api = SimpleNamespace(
+        Request=StubRequest,
+        register=register,
+        unregister=unregister,
+        save=save,
+        UnregisterRole=lambda login: role("unregister", f"stub-unregister {login}"),
+    )
+    monkeypatch.setattr(cli, "_register_api", lambda: api)
+    monkeypatch.setattr(cli, "_make_roles", make_roles)
+    return state
+
+
+def _register(registry, *more):
+    return cli.main(["register", str(registry.request), "--gate", str(registry.gate), *more])
+
+
+def _unregister(registry, *more):
+    return cli.main(["unregister", "dave", "--gate", str(registry.gate), *more])
+
+
+def _hint(registry):
+    return f"asys apply {registry.gate} --role gate"
+
+
+def test_register_shows_saves_and_applies_the_role_gate(registry, capsys):
+    assert _register(registry, "--yes") == 0
+    captured = capsys.readouterr()
+    for word in ("login dave, profile usrx", "SHA256:abc", "stub-gate", "adminSys-secrets"):
+        assert word in captured.out
+    assert "to finish" not in captured.err
+    assert registry.calls == [
+        ("register", registry.gate, "REQUEST", "usrx", ""),
+        ("roles", ("gate",), ("carol", "dave")),  # the NEW declaration
+    ]
+    assert registry.saved == [NEW_GATE]
+    assert registry.events == ["save", "stub-gate"]
+
+
+def test_register_passes_profile_and_login(registry):
+    assert _register(registry, "--profile", "devx", "--login", "eve", "--yes") == 0
+    assert registry.calls[0] == ("register", registry.gate, "REQUEST", "devx", "eve")
+
+
+def test_register_bad_profile_is_usage(registry, capsys):
+    assert _register(registry, "--profile", "admin", "--yes") == 2
+    assert "usrx" in capsys.readouterr().err
+    assert registry.calls == []
+
+
+def test_register_from_stdin(registry, monkeypatch, capsys):
+    monkeypatch.setattr(sys, "stdin", io.StringIO("the request"))
+    assert cli.main(["register", "-", "--gate", str(registry.gate)]) == 2
+    assert "--yes" in capsys.readouterr().err and registry.calls == []
+    assert cli.main(["register", "-", "--gate", str(registry.gate), "--yes"]) == 0
+    assert registry.saved == [NEW_GATE]
+
+
+def test_register_a_bad_request_saves_nothing(registry, capsys):
+    registry.request.write_text("something else")
+    assert _register(registry, "--yes") == 1
+    assert "tw-connect" in capsys.readouterr().err
+    assert registry.events == []
+
+
+@pytest.mark.parametrize("answer", ["n", ""])
+def test_register_not_confirmed_saves_nothing(registry, monkeypatch, capsys, answer):
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda prompt="": answer)
+    assert _register(registry) == 3
+    out = capsys.readouterr().out
+    assert "SHA256:abc" in out and "stub-gate" in out  # both shown before the question
+    assert registry.events == []
+
+
+def test_register_asks_once(registry, monkeypatch):
+    asked = []
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda prompt="": asked.append(prompt) or "y")
+    assert _register(registry) == 0
+    assert len(asked) == 1 and registry.saved == [NEW_GATE]
+
+
+def test_register_a_refused_plan_saves_nothing(registry, monkeypatch, capsys):
+    registry.refused.add("gate")
+    monkeypatch.setattr("builtins.input", lambda prompt="": pytest.fail("asked"))
+    assert _register(registry) == 3
+    assert "nothing was saved" in capsys.readouterr().err
+    assert registry.events == []
+
+
+def test_register_a_failed_apply_says_how_to_finish(registry, capsys):
+    registry.runner.set_state("stub-gate", 1)
+    assert _register(registry, "--yes") == 1
+    assert _hint(registry) in capsys.readouterr().err
+    assert registry.events == ["save", "stub-gate"]
+
+
+def test_register_dry_run_prints_bash_and_writes_nothing(registry, capsys):
+    registry.runner.root = False
+    assert _register(registry, "--dry-run") == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert [x for x in lines if not x.startswith("#")] == ["stub-gate"]
+    assert registry.events == []
+
+
+def test_register_dry_run_of_a_refused_plan_prints_no_command(registry, capsys):
+    registry.refused.add("gate")
+    assert _register(registry, "--dry-run") == 3
+    out = capsys.readouterr().out
+    assert "# refused:" in out and "stub-gate" not in out.splitlines()
+
+
+def test_unregister_cuts_then_saves_then_applies_gate(registry, capsys):
+    assert _unregister(registry, "--yes") == 0
+    assert registry.calls[0] == ("unregister", registry.gate, "dave")
+    assert registry.saved == [OLD_GATE]
+    assert registry.events == ["stub-unregister dave", "save", "stub-gate"]
+    captured = capsys.readouterr()
+    assert "adminSys-secrets" in captured.out and "to finish" not in captured.err
+
+
+def test_unregister_not_confirmed_does_nothing(registry, monkeypatch):
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda prompt="": "n")
+    assert _unregister(registry) == 3
+    assert registry.events == []
+
+
+@pytest.mark.parametrize("how", ["refused", "failed"])
+def test_unregister_that_cannot_cut_saves_nothing(registry, capsys, how):
+    if how == "refused":
+        registry.refused.add("unregister")
+    else:
+        registry.runner.set_state("stub-unregister dave", 1)
+    assert _unregister(registry, "--yes") == (3 if how == "refused" else 1)
+    assert registry.saved == [] and "stub-gate" not in registry.events
+    assert "to finish" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("how", ["refused", "failed"])
+def test_unregister_cuts_access_whatever_the_role_gate_does(registry, capsys, how):
+    if how == "refused":
+        registry.refused.add("gate")
+    else:
+        registry.runner.set_state("stub-gate", 1)
+    assert _unregister(registry, "--yes") == (3 if how == "refused" else 1)
+    assert registry.events[:2] == ["stub-unregister dave", "save"]
+    assert _hint(registry) in capsys.readouterr().err
+
+
+def test_unregister_says_how_to_finish_when_the_role_gate_raises(registry, monkeypatch, capsys):
+    def broken(names, gate):
+        raise ValueError("no such role")
+
+    monkeypatch.setattr(cli, "_make_roles", broken)
+    assert _unregister(registry, "--yes") == 1
+    assert registry.events == ["stub-unregister dave", "save"]
+    assert _hint(registry) in capsys.readouterr().err
+
+
+def test_unregister_dry_run_prints_in_the_order_of_the_run(registry, capsys):
+    registry.runner.root = False
+    assert _unregister(registry, "--dry-run") == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert [x for x in lines if not x.startswith("#")] == ["stub-unregister dave", "stub-gate"]
+    save = lines.index(f"# save {registry.gate}")
+    assert lines.index("stub-unregister dave") < save < lines.index("stub-gate")
+    assert registry.events == []
+
+
+@pytest.mark.parametrize("verb", [["register", "r.toml"], ["unregister", "dave"]])
+def test_register_verbs_without_root_save_nothing(registry, capsys, verb):
+    registry.runner.root = False
+    assert cli.main([*verb, "--gate", str(registry.gate), "--yes"]) == 3
+    assert "root" in capsys.readouterr().err
+    assert registry.calls == [] and registry.events == []
+
+
+@pytest.mark.parametrize("verb", [["register", "r.toml"], ["unregister", "dave"]])
+def test_register_verbs_name_a_missing_declaration(registry, tmp_path, capsys, verb):
+    missing = tmp_path / "nowhere.toml"
+    assert cli.main([*verb, "--gate", str(missing), "--yes"]) == 2
+    assert str(missing) in capsys.readouterr().err
+    assert registry.calls == []
+
+
+def test_the_default_declaration_is_the_copy_of_the_gate():
+    for argv in (["register", "r"], ["unregister", "dave"]):
+        assert cli.build_parser().parse_args(argv).gate == "/etc/adminsys/gate.toml"

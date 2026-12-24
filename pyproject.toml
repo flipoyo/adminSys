@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "adminsys"
-version = "0.7.1"
+version = "0.8.0"
 description = "Administration of Linux-like systems: portable tooling, with the system-dependent part isolated in os/"
 license = "Apache-2.0"
 requires-python = ">=3.11,<3.14"

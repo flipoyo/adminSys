@@ -3,7 +3,9 @@ from __future__ import annotations
 import base64
 import dataclasses
 import os
+import shlex
 import struct
+import subprocess
 
 import pytest
 
@@ -103,3 +105,52 @@ def test_frozen_and_equal() -> None:
     assert a == AuthorizedKey("alice", fake_key())
     with pytest.raises(dataclasses.FrozenInstanceError):
         a.user = "bob"  # type: ignore[misc]
+
+
+def as_the_user(command: str, user: str = "alice") -> list[str]:
+    """The argv behind `runuser -u <user> --`: the script the user's own shell runs."""
+    words = shlex.split(command)
+    assert words[:4] == ["runuser", "-u", user, "--"], command
+    return words[4:]
+
+
+def test_the_whole_write_runs_as_the_user(fake_host) -> None:
+    (change,) = AuthorizedKey("alice", fake_key()).plan(fake_host)
+    argv = as_the_user(change.command)
+    assert argv[:2] == ["sh", "-c"] and len(argv) == 3  # nothing left for root to run
+    assert "chown" not in argv[2]
+
+
+def script_for_real(fake_host, fake_fs, key: str) -> list[str]:
+    """The planned script, its home moved under the fake root, without the runuser."""
+    (change,) = AuthorizedKey("alice", key).plan(fake_host)
+    argv = as_the_user(change.command)
+    home = "/home/alice"
+    return [*argv[:2], argv[2].replace(home, fake_fs.path(home).as_posix())]
+
+
+def write_for_real(fake_host, fake_fs, key: str) -> int:
+    return subprocess.run(script_for_real(fake_host, fake_fs, key), check=False).returncode
+
+
+def test_script_makes_the_file_closed_and_appends_once(fake_host, fake_fs) -> None:
+    fake_fs.path("/home/alice").mkdir(parents=True)
+    argv = script_for_real(fake_host, fake_fs, fake_key())
+    assert subprocess.run(argv, check=False).returncode == 0
+    assert subprocess.run(argv, check=False).returncode == 0
+    path = fake_fs.path(AK)
+    assert path.read_text() == fake_key() + "\n"
+    assert path.stat().st_mode & 0o777 == 0o600 and path.parent.stat().st_mode & 0o777 == 0o700
+
+
+def test_a_last_line_without_newline_is_not_glued_to_the_new_key(fake_host, fake_fs) -> None:
+    fake_fs.put(AK, fake_key(seed="Z"))
+    assert write_for_real(fake_host, fake_fs, fake_key()) == 0
+    assert fake_fs.path(AK).read_text().splitlines() == [fake_key(seed="Z"), fake_key()]
+
+
+def test_a_fifo_in_the_place_of_the_file_is_refused_unread(fake_host, fake_fs) -> None:
+    fake_fs.path(AK).parent.mkdir(parents=True)
+    os.mkfifo(fake_fs.path(AK))
+    with pytest.raises(SafetyRefusal, match="not a regular file"):
+        AuthorizedKey("alice", fake_key()).plan(fake_host)

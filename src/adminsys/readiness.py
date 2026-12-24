@@ -17,12 +17,13 @@ from adminsys.core.errors import AdminSysError
 from adminsys.core.types import HostProtocol
 from adminsys.engine.apply import require_root
 from adminsys.gate.schema import Gate, Twin
-from adminsys.roles.rebuild_twin import TW_SERVE, recipe_name
+from adminsys.roles.tw_connect import CGITSYNC, GATE_PATH, GENKEY_PYTHON, checkout_root
 
 Side = Literal["ORX", "DEVX", "USRX"]
 
 PROFILE_USER: dict[str, str] = {"ORX": "as-orx", "DEVX": "as-devx", "USRX": "as-usrx"}
 KEYS_ROOT = "/var/lib/twin-keys"
+SERVE_ACCOUNT = "(serve)"  # the account of the host's own report
 DATA_ROOT = "/data/twin"
 HOME_ROOT = "/home"
 # The first three names of twin_host.HOME_ACL_EXCLUDE are the three secret folders of a home
@@ -90,22 +91,39 @@ class _Prober:
         return self._sudo[user]
 
 
-def _serve_listed(listing: str, account: str, recipe: str, mode: str) -> bool:
-    pattern = rf"{re.escape(TW_SERVE)} {re.escape(account)} {re.escape(recipe)} {mode}(?!\S)"
-    return re.search(pattern, listing) is not None
+def _gate_listed(listing: str) -> bool:
+    """True when `sudo -l` gives tw-gate as root: the Defaults line alone names it too.
+
+    sudo prints the rule with its "*"; sudo-rs (Ubuntu) leaves it out.
+    """
+    pattern = rf"\(root\)[^\n]*NOPASSWD:[^\n]*(?<!\S){re.escape(GATE_PATH)}(?: \*)?[ \t]*(?=,|$)"
+    return re.search(pattern, listing, re.MULTILINE) is not None
 
 
 def _plan_empty(host: HostProtocol, gate: Gate) -> Check:
     from adminsys.engine.plan import build_plan
     from adminsys.roles.role import load_role
 
+    serve, keys = gate.serve, gate.keys
     try:
+        twin_host: dict[str, object] = {
+            "twins": gate.twins,
+            "profiles": gate.profiles,
+            "orx": gate.orx,
+        }
+        if serve is not None:
+            twin_host["serve"] = True
         roles = [
-            load_role("twin-host", twins=gate.twins, profiles=gate.profiles, orx=gate.orx),
-            load_role("tw-connect", twins=gate.twins),
+            load_role("twin-host", **twin_host),
+            load_role("tw-connect", twins=gate.twins, serve=serve),
         ]
+        if serve is not None or keys:
+            entry = load_role(
+                "host-entry", serve=serve is not None, profiles=gate.profiles, keys=keys
+            )
+            roles.append(entry)
         plan = build_plan(host, roles)
-    except (AdminSysError, ValueError) as exc:
+    except (AdminSysError, ValueError, OSError) as exc:
         return Check("ORX", "plan-empty", False, f"cannot plan: {exc}")
     totals = plan.totals()
     refused = len(plan.refusals())
@@ -167,7 +185,6 @@ def _twin_checks(
     host: HostProtocol, gate: Gate, twin: Twin, deep: bool, probe: _Prober, plan_check: Check
 ) -> tuple[Check, ...]:
     a = twin.account
-    recipe = recipe_name(a)
     var, keys = twin.area, f"{KEYS_ROOT}/{a}"
     data, home = f"{DATA_ROOT}/{a}", f"{HOME_ROOT}/{a}"
     orx, devx, usrx = PROFILE_USER["ORX"], PROFILE_USER["DEVX"], PROFILE_USER["USRX"]
@@ -203,22 +220,6 @@ def _twin_checks(
 
         return run
 
-    def serves(user: str, mode: str, wanted: bool) -> Callable[[], tuple[bool, str]]:
-        def run() -> tuple[bool, str]:
-            listed, text = probe.sudo_rules(user)
-            if not listed:
-                return False, f"sudo -l -U {user} failed"
-            found = _serve_listed(text, a, recipe, mode)
-            if found == wanted:
-                return True, ""
-            return False, (
-                f"{user} lacks tw-serve {a} {recipe} {mode}"
-                if wanted
-                else f"{user} may run tw-serve {a} {recipe} {mode}"
-            )
-
-        return run
-
     return (
         plan_check,
         _guard("ORX", "var-readable", probe, orx, readable(orx, var)),
@@ -228,14 +229,57 @@ def _twin_checks(
         _guard("DEVX", "home-readable", probe, devx, readable(devx, home)),
         _guard("DEVX", "home-secrets-denied", probe, devx, secrets_denied(devx)),
         _guard("DEVX", "var-denied", probe, devx, denied(devx, var)),
-        _guard("DEVX", "serve-dev", probe, devx, serves(devx, "dev", True)),
         _guard("USRX", "data-denied", probe, usrx, denied(usrx, data)),
         _guard("USRX", "var-denied", probe, usrx, denied(usrx, var)),
         _guard("USRX", "home-readable", probe, usrx, readable(usrx, home)),
         _guard("USRX", "home-not-writable", probe, usrx, not_writable(usrx, home)),
-        _guard("USRX", "serve-usr", probe, usrx, serves(usrx, "usr", True)),
-        _guard("USRX", "serve-dev-denied", probe, usrx, serves(usrx, "dev", False)),
     )
+
+
+def _environment_checks(probe: _Prober) -> tuple[Check, Check]:
+    """The two environments serving runs as as-orx; the detail names what installs them.
+
+    Read only: asys installs neither, and without them the first tw-connect fails.
+    """
+    host, root = probe.host, checkout_root()
+    orx = PROFILE_USER["ORX"]
+
+    def cgs_env() -> tuple[bool, str]:
+        cgitsync = f"{root}/{CGITSYNC}"
+        fix = f"cd {shlex.quote(str(root))} && pixi install -e cgs"
+        return probe.can(orx, cgitsync, "x"), f"{orx} cannot run {cgitsync}: as root, {fix}"
+
+    def genkey_env() -> tuple[bool, str]:
+        folder, python = f"{root}/sshKeyGen", f"{root}/{GENKEY_PYTHON}"
+        fix = f"cd {shlex.quote(folder)} && pixi install"
+        if not _present(host, folder):
+            return False, (
+                f"{folder} is absent: install with .config/asys.cgs, then as root, {fix}"
+            )
+        command = (
+            f"runuser -u {orx} -- {shlex.quote(python)} -I -B -c {shlex.quote('import sshKeyGen')}"
+        )
+        done = host.runner.query(command).returncode == 0
+        return done, f"{orx} cannot import sshKeyGen with {python}: as root, {fix}"
+
+    return (
+        _guard("ORX", "cgs-env", probe, orx, cgs_env),
+        _guard("ORX", "genkey-env", probe, orx, genkey_env),
+    )
+
+
+def _serve_report(probe: _Prober, plan_check: Check) -> Readiness:
+    """The host's own report on a serving GATE: true of it with or without a twin."""
+    usrx = PROFILE_USER["USRX"]
+
+    def gate_rule() -> tuple[bool, str]:
+        listed, text = probe.sudo_rules(usrx)
+        if not listed:
+            return False, f"sudo -l -U {usrx} failed"
+        return _gate_listed(text), f"{usrx} may not run {GATE_PATH}"
+
+    gate_usr = _guard("USRX", "gate-usr", probe, usrx, gate_rule)
+    return Readiness(SERVE_ACCOUNT, (plan_check, gate_usr, *_environment_checks(probe)))
 
 
 def twin_ready(
@@ -249,11 +293,16 @@ def twin_ready(
     require_root(host)
     wanted = [declared[a] for a in accounts] if accounts else list(gate.twins)
     probe = _Prober(host)
-    plan_check = _plan_empty(host, gate) if wanted else None
-    return [
-        Readiness(t.account, _twin_checks(host, gate, t, deep, probe, plan_check))  # type: ignore[arg-type]
-        for t in wanted
+    served = not accounts and gate.serve is not None
+    if not wanted and not served:
+        return []
+    plan_check = _plan_empty(host, gate)
+    reports = [
+        Readiness(t.account, _twin_checks(host, gate, t, deep, probe, plan_check)) for t in wanted
     ]
+    if served:
+        reports.append(_serve_report(probe, plan_check))
+    return reports
 
 
 def render_readiness(reports: Sequence[Readiness]) -> str:

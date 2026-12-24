@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from adminsys.engine.apply import apply_plan
 from adminsys.engine.plan import build_plan
-from adminsys.gate.schema import Gate, Profiles, Twin
+from adminsys.gate.schema import Gate, Profiles, ServeConfig, Twin
 from adminsys.levels import ORX
 from adminsys.os.debian import Debian
 from adminsys.os.rhel import Rhel
@@ -95,7 +97,9 @@ def test_plan_makes_orx_groups_once(tmp_path, family):
 def test_no_identity_in_the_resources(tmp_path):
     host = host_with(FakeOsFamily(), tmp_path)
     kinds = {r.kind for r in GateRole(gate_of()).resources(host)}
-    assert kinds == {"group", "directory", "user", "group-members", "tree-acl", "file"}
+    # "file" only on a serving GATE once tw-connect is the one of lane WAY
+    places = {"group", "directory", "user", "group-members", "tree-acl"}
+    assert places <= kinds <= places | {"file"}
     users = {r.name: r for r in GateRole(gate_of()).resources(host) if isinstance(r, User)}
     assert users["bob"].groups == () and users["alice"].groups == (host.os.sudo_group(),)
 
@@ -118,8 +122,9 @@ def test_tw_connect_comes_after_twin_host(tmp_path):
     host = host_with(FakeOsFamily(), tmp_path)
     res = GateRole(gate_of()).resources(host)
     names = [r.describe() for r in res]
-    assert names.index("directory /usr/local/lib/tw") > names.index("members of usrx-bb")
-    assert names[-1] == "file /etc/sudoers.d/tw-connect"
+    assert names.index("directory /var/lib/twin-keys") > names.index("members of usrx-bb")
+    tw = TwConnectRole(gate_of().twins).resources(host)
+    assert tw and res[-len(tw) :] == tw
 
 
 @pytest.mark.parametrize("family", FAMILIES)
@@ -163,3 +168,54 @@ def test_never_runs_a_command_when_planning(tmp_path):
     host = host_with(Rhel(), tmp_path)
     build_plan(host, [GateRole(gate_of())])
     assert host.runner.calls == []
+
+
+KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA a@x"
+
+
+SERVE = ServeConfig("SANDBOX", "ht", "gitlab:htas1", "HT-BETA", "main", ("synthcase",))
+
+
+@pytest.fixture
+def tw_calls(monkeypatch):
+    """TwConnectRole patched: what GateRole gives it (lane WAY owns the role)."""
+    calls = []
+
+    class Stub:
+        def __init__(self, *args):
+            calls.append(args)
+
+        def resources(self, host):
+            return [Group("stub-tw-connect")]
+
+    monkeypatch.setattr("adminsys.roles.gate.TwConnectRole", Stub)
+    return calls
+
+
+def test_serving_gate_ends_with_allow_groups(tmp_path, tw_calls):
+    host = host_with(FakeOsFamily(), tmp_path)
+    gate = replace(gate_of(), serve=SERVE, keys=(("alice", (KEY,)),))
+    res = GateRole(gate).resources(host)
+    assert tw_calls == [(gate.twins, SERVE)]
+    assert res[-1].describe() == "sshd AllowGroups as-usrx fakeadmin"
+    assert res[-1].keyed == ("alice",) and res[-1].orx == ("alice",)
+    assert res[-1].usrx == ("alice", "bob", "carol")
+    names = [r.describe() for r in res]
+    assert names.index("group stub-tw-connect") < names.index("unexpired alice")
+    assert names.index("members of usrx-bb") < names.index("group stub-tw-connect")
+    assert "directory /var/.cgs" in names and "file /usr/local/bin/asys-profile" in names
+
+
+def test_keys_alone_give_keys_and_no_allow_groups(tmp_path, tw_calls):
+    host = host_with(FakeOsFamily(), tmp_path)
+    res = GateRole(replace(gate_of(), keys=(("bob", (KEY,)),))).resources(host)
+    kinds = [r.kind for r in res]
+    assert "authorized_key" in kinds and "allow-groups" not in kinds
+    assert "directory /var/.cgs" not in [r.describe() for r in res]
+    assert tw_calls == [(gate_of().twins, None)]
+
+
+def test_neither_serve_nor_keys_gives_no_host_entry(tmp_path, tw_calls):
+    host = host_with(FakeOsFamily(), tmp_path)
+    res = GateRole(gate_of()).resources(host)
+    assert {r.kind for r in res}.isdisjoint({"allow-groups", "authorized_key", "unexpired"})

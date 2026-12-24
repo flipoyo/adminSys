@@ -79,6 +79,39 @@ def test_loaded_by_name():
     assert isinstance(r, TwinHostRole) and len(r.twins) == 2
 
 
+def test_serve_lists_profiles_and_the_back_end_with_nobody(tmp_path):
+    host = host_with(FakeOsFamily(), tmp_path)
+    res = TwinHostRole((), Profiles(), serve=True).resources(host)
+    assert [r.name for r in res if isinstance(r, User)] == ["as-orx", "as-devx", "as-usrx"]
+    cgs = [r for r in res if isinstance(r, Directory) and r.path.startswith("/var/.cgs")]
+    assert cgs == [
+        Directory(p, "as-orx", "as-orx", "0700", private=True)
+        for p in ("/var/.cgs", "/var/.cgs/.tempkeys")
+    ]
+    data = [r for r in res if isinstance(r, Directory) and r.path.startswith("/data")]
+    assert data == [Directory("/data", "root", "root", "0755")]  # no [[twin]]: no /data/twin
+
+
+def test_logins_without_a_twin_get_data_only_on_a_serving_gate(tmp_path):
+    host = host_with(FakeOsFamily(), tmp_path)
+    plain = TwinHostRole((), PROFILES).resources(host)
+    serving = TwinHostRole((), PROFILES, serve=True).resources(host)
+    paths = [r.path for r in serving if r not in plain]
+    assert paths == ["/data", "/var/.cgs", "/var/.cgs/.tempkeys"]
+
+
+def test_the_back_end_follows_the_data_roots_and_only_on_a_serving_gate(tmp_path):
+    host = host_with(FakeOsFamily(), tmp_path)
+    plain = TwinHostRole(TWINS, PROFILES).resources(host)
+    serving = TwinHostRole(TWINS, PROFILES, serve=True).resources(host)
+    assert not any("/var/.cgs" in d for d in map(lambda r: r.describe(), plain))
+    added = [r for r in serving if r not in plain]
+    assert [r.path for r in added] == ["/var/.cgs", "/var/.cgs/.tempkeys"]
+    at = serving.index(added[0])
+    assert serving[at - 1].path.startswith(("/data", "/var")) and serving[at + 2].kind == "group"
+    assert [r for r in serving if r not in added] == plain
+
+
 def test_nothing_declared_nothing_listed(tmp_path):
     host = host_with(FakeOsFamily(), tmp_path)
     assert TwinHostRole(()).resources(host) == []

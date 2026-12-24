@@ -1,4 +1,4 @@
-# adminSys v0.7.1
+# adminSys v0.8.0
 
 *Created: 2026-11-27*
 
@@ -35,11 +35,12 @@ the four verbs.
 | Who | Runs | Gets |
 |---|---|---|
 | ORX | the four commands above, on the host, as root | the host, its profiles and its twins, as declared |
-| DEVX | `tw-connect $TW [$i] dev <str>` | the right to write `/data/twin/<account>` |
-| USRX | `tw-connect $TW [$i]` | the twin's answer in `/home/<login>/twin/<account>`, never `/data` |
+| DEVX | `ssh GATE tw-connect NAME`, sent by `htbs`, on a serving GATE | the twin in `/home/NAME-i` (read-only), and `/data/NAME-i` for results and `.local` |
+| USRX | the same | the twin in `/home/NAME-i` (read-only), never `/data` |
 
 The declaration and the first install are in [TUTOS/Install-a-GATE.md](TUTOS/Install-a-GATE.md);
-the profiles in [TUTOS/Groups-logins-ACL.md](TUTOS/Groups-logins-ACL.md).
+the profiles in [TUTOS/Groups-logins-ACL.md](TUTOS/Groups-logins-ACL.md), and serving
+`tw-connect` (registration, keys, known limits) in [TUTOS/Serve-a-twin.md](TUTOS/Serve-a-twin.md).
 
 ## 1. Install the system
 
@@ -203,6 +204,7 @@ Adding a family (SUSE, Arch…) means writing one `os/<family>/os.sh` and one
 | [TUTOS/Config-server-Infra-DigitalTwin.md](TUTOS/Config-server-Infra-DigitalTwin.md) | installing a HydrologicalTwin server: Operating Space from `.config/asys.cgs`, external VS Code |
 | [TUTOS/Install-a-GATE.md](TUTOS/Install-a-GATE.md) | declaring a GATE in a TOML file and planning and applying it with `asys` |
 | [TUTOS/Groups-logins-ACL.md](TUTOS/Groups-logins-ACL.md) | the profiles `as-orx`, `as-devx`, `as-usrx`, logins, groups, ACLs and `tw-connect` |
+| [TUTOS/Serve-a-twin.md](TUTOS/Serve-a-twin.md) | a GATE that answers `tw-connect NAME`: keys, registration, daily care |
 | [TUTOS/Host-security-levels.md](TUTOS/Host-security-levels.md) | the security levels of a host, and the hardening that is proposed, not applied |
 
 ## 6. Status
@@ -213,7 +215,8 @@ Adding a family (SUSE, Arch…) means writing one `os/<family>/os.sh` and one
 | `os/debian` | **untested**: same interface, written as the counterpart |
 | `pixi.toml` | `pixi.lock` committed |
 | `asys` profile model (`as-orx`, `as-devx`, `as-usrx`) | has run by hand on MOLO1 since 2026-12-21, **not through `asys`** |
-| `tw-connect` installed by `asys` | has **not run** on a host |
+| `tw-connect NAME` on a serving GATE | tested on fakes and in a sandbox; has **not run** on a host |
+| `htbs` with a serving GATE | **does not work end to end yet**: a USRX bootstrap fails on the `.local` it cannot read, and cgitsync refuses the provider name `MOLO1` |
 | AlmaLinux, RHEL (`asys`) | nothing has run |
 
 ## Authorship

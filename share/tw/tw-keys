@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Serve the temporary ssh keys of NAME from their ssh-agent and give git the way to use them.
+#   tw-keys [--dry-run] NAME       run as as-orx; prints one line, the path NAME.gitconfig
+# ORX makes the keys by hand (genkey temp create); no private key is read or made here.
+# --dry-run prints the bash and runs nothing.
+# Exit: 0; 1 genkey or a write failed; 2 usage; 3 no live ssh key of NAME; 5 not as-orx.
+# Installed as /usr/local/lib/tw/tw-keys (root, 0755).
+set -euo pipefail
+export LC_ALL=C
+
+usage() { echo "usage: tw-keys [--dry-run] NAME" >&2; exit 2; }
+dry=0
+if [ "${1:-}" = --dry-run ]; then dry=1; shift; fi
+[ $# -eq 1 ] || usage
+NAME="$1"
+[[ "$NAME" =~ ^[a-z0-9]{1,16}$ ]] || usage
+
+D="${TW_KEYS_DIR:-/var/.cgs/.tempkeys}"
+if [ -n "${TW_GENKEY:-}" ]; then
+  GENKEY=("$TW_GENKEY")
+else
+  GENKEY=("@ADMINSYS_ROOT@/sshKeyGen/.pixi/envs/default/bin/python" -I -m sshKeyGen)
+fi
+PYTHON="@ADMINSYS_ROOT@/.pixi/envs/py/bin/python"
+
+# write_config FILE LINES: the git configuration that sends git to the agent's aliases.
+write_config() {
+  local alias host repo
+  git config -f "$1" user.name as-orx || return 1
+  git config -f "$1" user.email "as-orx@$(uname -n)" || return 1
+  git config -f "$1" core.sshCommand "ssh -F $(printf '%q' "$D/$NAME.ssh_config")" || return 1
+  while read -r alias host repo; do
+    git config -f "$1" "url.$alias:$repo.git.insteadOf" "git@$host:$repo.git" || return 1
+  done <<<"$2"
+}
+
+# Called under "||", which turns "set -e" off: every step says what its failure does.
+serve_keys() {
+  local rows live tmp
+  rows=$("${GENKEY[@]}" temp list --name "$NAME" --dir "$D" --json) || return 1
+  live=$(printf '%s' "$rows" | "$PYTHON" -I -c '
+import json, re, sys
+hosts = {"github": "github.com", "gitlab": "gitlab.com", "codeberg": "codeberg.org"}
+name = sys.argv[1]
+for row in json.load(sys.stdin):
+    if (row["name"], row["state"], row["kind"]) != (name, "live", "ssh"):
+        continue
+    provider, repo = row["provider"], row["repo"]
+    if not re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", repo):
+        sys.exit("tw-keys: unexpected repository name")
+    alias = "-".join([provider, name, *repo.split("/")]).lower()
+    print(alias, hosts[provider], repo)
+' "$NAME") || return 1
+  [ -n "$live" ] || { echo "tw-keys: no live ssh key of $NAME in $D" >&2; return 3; }
+  # What genkey says goes to stderr: standard output holds the one path.
+  "${GENKEY[@]}" temp agent --name "$NAME" --dir "$D" --ssh-config "$D/$NAME.ssh_config" >&2 || return 1
+
+  tmp=$(mktemp "$D/$NAME.gitconfig.XXXXXX") || return 1
+  if ! { write_config "$tmp" "$live" && chmod 0600 "$tmp" && mv -f "$tmp" "$D/$NAME.gitconfig"; }; then
+    rm -f "$tmp"
+    return 1
+  fi
+  printf '%s\n' "$D/$NAME.gitconfig"
+}
+
+if [ "$dry" = 1 ]; then
+  echo "set -euo pipefail"
+  echo "export LC_ALL=C"
+  declare -p NAME D GENKEY PYTHON
+  declare -f write_config serve_keys
+  echo "serve_keys"
+  exit 0
+fi
+[ "$(id -un)" = as-orx ] || { echo "tw-keys: run as as-orx" >&2; exit 5; }
+rc=0
+serve_keys || rc=$?
+exit "$rc"

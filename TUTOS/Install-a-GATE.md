@@ -12,7 +12,9 @@
 > verified** are the ones still to check on the first AlmaLinux GATE. **The profile model** (Step 3,
 > `[host] orx`, `devx`, `usrx`, and the verbs `asys users`, `system`, `rebuild`, `twin-ready`) is
 > written against adminSys 0.7.0 and tested on fakes: MOLO1 has run the same model by hand since
-> 2026-12-21, but **nothing of it has run through `asys` on a host yet.**
+> 2026-12-21, but **nothing of it has run through `asys` on a host yet.** Serving
+> `tw-connect NAME` (0.8.0) is tested on fakes and in a sandbox only, and `htbs` does not yet work
+> end to end ([known limits](Serve-a-twin.md#known-limits)).
 
 ## Abstract — read this first
 
@@ -26,7 +28,8 @@ change, and applies it; run twice, the second run changes nothing.
 
 **What you will find.** The shape of a GATE, its declaration (profiles, twins, roles), the plan
 and apply steps and the four verbs `users`, `system`, `rebuild` and `twin-ready`, where adminSys
-lives on the GATE, and who installs a TWIN. The model of groups and ACLs is explained in
+lives on the GATE, and who installs a TWIN. A GATE that answers `tw-connect` needs more:
+[Serve-a-twin.md](Serve-a-twin.md). The model of groups and ACLs is explained in
 [Groups-logins-ACL.md](Groups-logins-ACL.md) and the levels in
 [Host-security-levels.md](Host-security-levels.md).
 
@@ -113,7 +116,7 @@ twin of that host. The profiles mirror the atCGS roles and include each other as
 |---|---|---|---|
 | ORX | `[host] orx` | `as-orx`, and the server's administrative group (`wheel` or `sudo`) | runs the host; the twin's pipeline runs as the twin's account, called by an ORX login |
 | DEVX | `[host] devx` | `as-devx`, and `devx-<account>` of every twin | develops the twins: reads and writes `/data/twin/<account>` |
-| USRX | `[host] usrx` | `as-usrx`, and `usrx-<account>` of every twin | uses the twins: receives the answer in `/home/<login>/twin/<account>`; never reads `/data` |
+| USRX | `[host] usrx` | `as-usrx`, and `usrx-<account>` of every twin | uses the twins: asks with `tw-connect` on a serving GATE, receives the answer in `/home/<login>/twin/<account>`; never reads `/data` |
 
 A login is written once, in its highest profile; ORX also holds DEVX and USRX. The profiles come
 from the GATE TOML only; adminSys never reads them from elsewhere. The old one-level-per-host
@@ -128,11 +131,13 @@ names it.
 | `[gate] name` | yes | letters, digits, `.`, `_`, `-`; starts with a letter or digit |
 | `[gate] level` | no | **refused**: a level is no longer one per host |
 | `[gate] roles` | no | list of role names, no duplicate; default none |
-| `[host] orx`, `devx`, `usrx` | no | each a list of distinct logins (`^[a-z_][a-z0-9_-]{0,31}$`); default none; a login in two lists is an error; never the account of a twin; no name starting with `as-`, `devx-` or `usrx-` |
+| `[host] orx`, `devx`, `usrx` | no | each a list of distinct logins (`^[a-z_][a-z0-9_-]{0,31}$`); default none; a login in two lists is an error; never the account of a twin; never `root` or `nobody`; no name starting with `as-`, `devx-` or `usrx-` |
 | `[[twin]] cgs` | yes | non-empty text, the TWIN's Operating Space declaration |
-| `[[twin]] account` | yes | a Unix account name of 1 to **27** characters; unique in the file; may not start with `as-`, `devx-` or `usrx-`. `tw-connect` finds an account of the form `ht-$TW-$i` (or `ht-$TW`) only |
+| `[[twin]] account` | yes | a Unix account name of 1 to **27** characters; unique in the file; may not start with `as-`, `devx-` or `usrx-` |
 | `[[twin]] area` | no | the **private** area: an absolute path below `/`, no `..`; unique; default `/var/twin/<account>` |
 | `[[person]]` | no | **refused**, whatever its keys: write each login in `[host]` |
+| `[keys] <login>` | no | a list of public ssh key lines, one per key, for a login of `[host]`; `apply` installs them |
+| `[serve]` | no | present: this host is a **serving GATE**. All of `gate`, `prefix`, `transfer`, `branch`, `fallback_branch`, `twins` are required; see [Serve-a-twin.md](Serve-a-twin.md) |
 
 The limit of 27 characters on an account is the 32 characters of a Unix group name minus the 5
 of `devx-`. A login is written once in the whole file.
@@ -146,20 +151,24 @@ logins and the groups of each twin (`devx-<account>`, `usrx-<account>`) are made
 `twin-host`.
 
 **Roles.** `roles` names what is applied after the level; `--role` adds more. A role name that
-does not exist is a usage error (exit 2). The five roles, as the code does them:
+does not exist is a usage error (exit 2). The six roles, as the code does them:
 
 | Role | Does |
 |---|---|
 | `base` | the packages of the default groups of `packages.ini`, except `containers`, which is opt-in for `asys` (and `with_groups`), `pixi`, then the firewall service, the rule opening ssh, time sync, the intrusion guard (on Debian with `nftables`, which fail2ban bans through) and automatic security updates. It never touches the ssh service. |
 | `build` | the compiler packages (group `build`, and `autotools` on request). Packages only. For a project installed outside pixi: a twin builds its compiled code in the pixi environment of the project that declares it, never with the host's compilers, and a GATE host needs only what `base` installs. Until the twin builds through cawaqs's pixi on both hosts, `build` is also the safety net of MOLO1 and HTB1 (declared on both) and is then dropped from both declarations after GD (2027-01-06); the packages stay installed, because `asys` removes nothing (AdditionalSpecs section 8.13.5). |
 | `ssh-harden` | four sshd settings in a first-read drop-in: no password, no keyboard-interactive, no root login, public keys on. Under the lockout guard, which checks every login account (stricter than the bash command, which checks only the invoking user). |
-| `gate` | the ORX groups and directories, **plus** the TWIN places and the `tw-connect` scripts: it includes `twin-host` and `tw-connect`. |
+| `gate` | the ORX groups and directories, **plus** the TWIN places and `tw-connect`: it includes `twin-host` and `tw-connect`, and `host-entry` when `[serve]` or `[keys]` is declared. |
 | `twin-host` | the profiles, the logins and, for each `[[twin]]`, the places below. Usable alone. |
-| `tw-connect` | the scripts `tw-connect` and `tw-serve`, the generated `/etc/sudoers.d/tw-connect` (checked with `visudo` before it is installed) and `/var/lib/twin-keys/<account>`. Needs a GATE file. |
-| | `gate`, `twin-host` and `tw-connect` need a GATE file; given with `--role` alone they are a usage error. |
+| `tw-connect` | `/var/lib/twin-keys/<account>` for each twin; on a serving GATE also `tw-connect`, `tw-gate`, `tw-keys`, `/etc/adminsys/serve.toml` and the generated `/etc/sudoers.d/tw-connect` (checked with `visudo`). It refuses when anyone but root can change the checkout. |
+| `host-entry` | the public keys of `[keys]`; on a serving GATE also `asys-profile` and the sshd line `AllowGroups as-usrx <sudo group>`, refused if it would lock out the administrator. |
+
+`gate`, `twin-host`, `tw-connect` and `host-entry` need a GATE file; given with `--role` alone
+they are a usage error.
 
 So `roles = ["base", "ssh-harden", "gate"]` creates the profiles, the logins, the accounts, the
-areas and the key place of the TWINs, because `gate` includes `twin-host` and `tw-connect`. A resource listed twice is planned once.
+areas and the key place of the TWINs, because `gate` includes `twin-host` and `tw-connect`. A
+resource listed twice is planned once.
 
 **What the roles do not reproduce of `bin/sys base`, `build` and `ssh-harden`:**
 
@@ -208,10 +217,11 @@ the places; sshKeyGen and atCGS fill `~/.cgs/.ukey`, and no key is ever created,
 
 ### Profiles and logins
 
-- **A login's account is made locked**: no password, no key, no sudo. The public key is put by
-  hand afterwards ([docs/03](../docs/03-ssh-authorized-keys.md)). adminSys never makes or stores
-  a password, a key or a secret. A login in `[host] orx` is also given the server's
-  administrative group.
+- **A login's account is made locked**: no password, no sudo. Its public key comes from
+  `[keys]`, or is put by hand ([docs/03](../docs/03-ssh-authorized-keys.md)). adminSys never
+  makes or stores a password, a private key or a secret. A login in `[host] orx` is also given
+  the server's administrative group. On a serving GATE, people are added and removed with `asys
+  register` and `asys unregister` ([Serve-a-twin.md](Serve-a-twin.md#register-a-person)).
 - **The profiles `as-orx`, `as-devx` and `as-usrx` are locked users and groups** of the same
   name, made by `twin-host`; nobody logs in as one. Members are a cascade: an ORX login is in all
   three, a DEVX login in `as-devx` and `as-usrx`.
@@ -229,8 +239,8 @@ the places; sshKeyGen and atCGS fill `~/.cgs/.ukey`, and no key is ever created,
   hand once nothing uses them.
 
 The delivery of an answer into `/home/<login>/twin/<account>` is the pipeline's job, run by atCGS
-as the twin's account. A person reaches a twin through `tw-connect $TW [$i] [dev <str>]`, which
-`asys` installs; see [Groups-logins-ACL.md](Groups-logins-ACL.md).
+as the twin's account. On a serving GATE, a person asks for a twin with `tw-connect NAME`; see
+[Serve-a-twin.md](Serve-a-twin.md).
 
 ## Step 4. Plan, on the GATE
 
@@ -260,8 +270,21 @@ plan, asking `[y/N]` (or `--yes`) and applying it as `apply` does. `bin/sys` for
 | `asys users GATE.toml` | the profiles, logins, groups, members, ACLs and answer places (role `twin-host`) |
 | `asys system GATE.toml` | the system roles the file declares among `base`, `build`, `ssh-harden`; none declared is a usage error |
 | `asys rebuild host --ref REF [--dir PATH]` | `/opt/adminSys` at `REF`, `pixi install -e py`, root-only rights; no GATE file |
-| `asys rebuild twin ACCOUNT GATE.toml [--dev STR]` | the account's environment, through `tw-serve` |
+| `asys rebuild twin ACCOUNT GATE.toml [--dev STR]` | the account's environment: `cgitsync bootstrap` of its `.config` recipe, run as the account |
 | `asys twin-ready GATE.toml [ACCOUNT] [--deep]` | read-only: whether each declared twin lets ORX, DEVX and USRX do what they should |
+
+A serving GATE adds `asys tw-connect NAME`, `asys twin install NAME`, `asys register` and
+`asys unregister` ([Serve-a-twin.md](Serve-a-twin.md)). `rebuild host` renews the `py`
+environment only. On a serving GATE, renew the two others, then apply the `gate` role again:
+
+```bash
+# only if genkey should move to a newer version:
+sudo git -C /opt/adminSys/sshKeyGen pull --ff-only
+cd /opt/adminSys && sudo pixi install -e cgs
+cd /opt/adminSys/sshKeyGen && sudo pixi install
+sudo chown -R root:root /opt/adminSys
+sudo chmod -R go-w /opt/adminSys
+```
 
 ## Step 5. Apply, on the GATE
 
@@ -287,6 +310,17 @@ verified:** any `apply` on AlmaLinux or RHEL, and any run of `asys users`, `syst
 or `twin-ready` on a host: MOLO1 has run the profile model by hand since 2026-12-21, not through
 `asys`. Read the plan, keep a second ssh session open, and
 apply on a spare machine first.
+
+## A host that ran adminSys 0.7.0
+
+`tw-serve` is gone, and `asys` removes nothing from a host. No host is known to have had it
+installed by `asys`. If yours did, remove by hand:
+
+```bash
+sudo rm -f /usr/local/lib/tw/tw-serve
+# only on a host that is NOT a serving GATE (a serving GATE rewrites these two):
+sudo rm -f /etc/sudoers.d/tw-connect /usr/local/bin/tw-connect
+```
 
 ## Step 6. The TWINs
 
@@ -334,6 +368,11 @@ Typical cases:
   [docs/03](../docs/03-ssh-authorized-keys.md)), then plan again. The guard does not read a
   custom `AuthorizedKeysFile`, `AllowUsers` or `AllowGroups`: check those by hand, and keep
   a session open.
+- **`refused: sshd AllowGroups ...`**: no ORX login and no administrator has a key, or you would
+  lock yourself out. Declare your key in `[keys]`.
+- **`refused: tw-connect: serving would run code from ...`**: someone else than root can change
+  the path named. `sudo chown -R root:root /opt/adminSys` and `sudo chmod -R go-w
+  /opt/adminSys`.
 - **`refused: ... not root`**: `apply` needs root; use `sudo bin/sys apply`.
 - **`refused: no terminal to confirm on: pass --yes`**: `apply` from a script or a pipe.
 - **`failed: <what>: <error>`**, exit 1: a command stopped the run. The earlier changes stay

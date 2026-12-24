@@ -40,6 +40,19 @@ def _words(line: str) -> tuple[str, str] | None:
     return m.group(1).lower(), " ".join(m.group(2).split())
 
 
+def ignored_dropin(host: HostProtocol) -> str:
+    """ "" unless sshd_config is there and does not Include the drop-in folder: then why."""
+    dropin_dir = host.os.sshd_dropin_dir()
+    conf = posixpath.join(posixpath.dirname(dropin_dir), "sshd_config")
+    if not host.fs.exists(conf):
+        return ""
+    name = posixpath.basename(dropin_dir)
+    include = re.compile(rf"^\s*Include\s+\S*{re.escape(name)}/", re.IGNORECASE | re.MULTILINE)
+    if include.search(host.fs.read_text(conf)):
+        return ""
+    return f"{conf} does not Include {name}/: the drop-in would be ignored"
+
+
 @dataclass(frozen=True)
 class SshdSetting(Resource):
     kind: ClassVar[str] = "sshd"
@@ -131,17 +144,9 @@ class SshdSetting(Resource):
                 f"{self.describe()} would lock out {', '.join(missing)}: no key in "
                 "authorized_keys (add every key first, docs/02 and docs/03)"
             )
-        dropin_dir = host.os.sshd_dropin_dir()
-        conf = posixpath.join(posixpath.dirname(dropin_dir), "sshd_config")
-        if host.fs.exists(conf):
-            name = posixpath.basename(dropin_dir)
-            include = re.compile(
-                rf"^\s*Include\s+\S*{re.escape(name)}/", re.IGNORECASE | re.MULTILINE
-            )
-            if not include.search(host.fs.read_text(conf)):
-                raise SafetyRefusal(
-                    f"{conf} does not Include {name}/: the drop-in would be ignored"
-                )
+        ignored = ignored_dropin(host)
+        if ignored:
+            raise SafetyRefusal(ignored)
 
     # -- planning -----------------------------------------------------------------------
 

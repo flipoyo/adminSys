@@ -37,6 +37,10 @@ def _key_id(line: str) -> tuple[str, str] | None:
 
 @dataclass(frozen=True)
 class AuthorizedKey(Resource):
+    """One public key of one user. The file is written **as that user** (`runuser`), never as
+    root: a symbolic link put in a home can only lead where the user may already write. A
+    custom `path` must therefore be writable by the user."""
+
     user: str
     public_key: str
     path: str | None = None  # default ~user/.ssh/authorized_keys
@@ -66,7 +70,11 @@ class AuthorizedKey(Resource):
 
     def check(self, host: HostProtocol) -> ResourceState:
         target = self._target(host)
+        # a FIFO or a device put there by the user would hang root's read: never opened
+        found = host.fs.path(target)
         try:
+            if found.exists() and not found.is_file():
+                raise SafetyRefusal(f"{target} is not a regular file: refused")
             text = host.fs.read_text(target)
         except FileNotFoundError:
             return ResourceState(present=False, current={"path": target})
@@ -87,19 +95,25 @@ class AuthorizedKey(Resource):
         detail = target
         if "unreadable" in state.current:
             detail = f"{target} (unreadable: {state.current['unreadable']}; apply needs root)"
-        q = shlex.quote
-        parts = []
-        if self.path is None:
-            d = posixpath.dirname(target)
-            parts += [f"install -d -m 0700 {q(d)}", f"chown {q(self.user)}: {q(d)}"]
-        append = (
-            f"grep -qxF {q(self.public_key)} {q(target)} "
-            f"|| printf '%s\\n' {q(self.public_key)} >> {q(target)}"
+        command = (
+            f"runuser -u {shlex.quote(self.user)} -- sh -c {shlex.quote(self._script(target))}"
         )
-        parts += [
-            f"touch {q(target)}",
-            f"chown {q(self.user)}: {q(target)}",
-            f"chmod 0600 {q(target)}",
-            append,
+        return [Change("+", label, command, detail)]
+
+    def _script(self, target: str) -> str:
+        """What the user's own shell runs: append the key, on a line of its own."""
+        q = shlex.quote
+        t = q(target)
+        steps = ["umask 077"]
+        if self.path is None:
+            steps.append(f"install -d -m 0700 {q(posixpath.dirname(target))}")
+        key = q(self.public_key)
+        steps += [
+            f"{{ [ ! -e {t} ] || [ -f {t} ]; }}",
+            f"touch {t}",
+            f"chmod 0600 {t}",
+            # a last line without a newline would swallow the new key, and lose both
+            f'{{ [ -z "$(tail -c1 {t})" ] || echo >> {t}; }}',
+            f"{{ grep -qxF {key} {t} || printf '%s\\n' {key} >> {t}; }}",
         ]
-        return [Change("+", label, " ; ".join(parts), detail)]
+        return " && ".join(steps)

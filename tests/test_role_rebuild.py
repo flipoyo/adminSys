@@ -40,20 +40,32 @@ def test_rebuild_host_plan_refuses_without_checkout(fake_host):
     assert len(plan.refusals()) == 1 and "/opt/adminSys/.git" in plan.refusals()[0].refusal
 
 
+def bootstrap(group: str, recipe: str) -> str:
+    return (
+        f"sudo -u ht-demo-1 -g {group} -H sh -c "
+        f"""'cd "$HOME" && PATH="/usr/local/bin:$PATH" """
+        f"""exec pixi run cgitsync bootstrap .config/{recipe}.cgs {recipe}'"""
+    )
+
+
 def test_rebuild_twin_usr(fake_host):
     (run,) = RebuildTwin(TWIN).resources(fake_host)
     assert run.label == "twin ht-demo-1"
-    assert run.command == (
-        "sudo -u ht-demo-1 -g usrx-ht-demo-1 -H /usr/local/lib/tw/tw-serve ht-demo-1 demo-1 usr"
-    )
-    assert run.requires == ("/usr/local/lib/tw/tw-serve",)
+    assert run.command == bootstrap("usrx-ht-demo-1", "demo-1")
+    assert run.requires == ("/home/ht-demo-1/.config/demo-1.cgs",)
 
 
 def test_rebuild_twin_dev(fake_host):
     (run,) = RebuildTwin(TWIN, dev="x1").resources(fake_host)
-    assert run.command == (
-        "sudo -u ht-demo-1 -g devx-ht-demo-1 -H /usr/local/lib/tw/tw-serve ht-demo-1 demo-1 dev x1"
-    )
+    assert run.command == bootstrap("devx-ht-demo-1", "demo-1-dev-x1")
+    assert run.requires == ("/home/ht-demo-1/.config/demo-1-dev-x1.cgs",)
+
+
+def test_rebuild_twin_refuses_without_its_recipe(fake_host):
+    plan = build_plan(fake_host, [RebuildTwin(TWIN)])
+    assert len(plan.refusals()) == 1 and "demo-1.cgs" in plan.refusals()[0].refusal
+    fake_host.fs.put("/home/ht-demo-1/.config/demo-1.cgs")
+    assert not build_plan(fake_host, [RebuildTwin(TWIN)]).refusals()
 
 
 @pytest.mark.parametrize("dev", ["A", "-a", "a b", "a;b", "x" * 32])

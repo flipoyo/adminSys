@@ -18,6 +18,10 @@ The model is AdditionalSpecs.md section 8.16 (it amends 8.13.5). In this order:
 Only places and memberships are made. A login removed from `orx` stays in the administrative
 group until it is removed by hand. The account's own group has no member list: no human
 login is ever in it. Nothing is created in /run.
+
+On a serving GATE (`serve`, AdditionalSpecs.md section 8.17.3) the profiles are listed even with
+no login and no TWIN, /data is listed even with no TWIN, and /var/.cgs and /var/.cgs/.tempkeys
+(as-orx only) follow the data roots.
 """
 
 from __future__ import annotations
@@ -51,6 +55,11 @@ PROFILE_HOME_MODE = "0700"
 KEYS_MODE = "2750"
 DATA_ROOT_MODE = "0755"
 
+# The back end of a serving GATE and genkey's temporary keys: as-orx only (section 8.17.3).
+CGS_ROOT = "/var/.cgs"
+TEMPKEYS_DIR = "/var/.cgs/.tempkeys"
+CGS_ROOT_MODE = "0700"
+
 # First-level entries of a twin's home that never carry an ACL (rule 4 of section 8.16.1).
 HOME_ACL_EXCLUDE = (".ssh", ".gnupg", ".cgs", ".bash_history", ".lesshst", ".viminfo")
 
@@ -82,7 +91,9 @@ class TwinHostRole(Role):
         twins: Sequence[Twin],
         profiles: Profiles = NO_PROFILES,
         orx: Sequence[str] = (),
+        serve: bool = False,
     ) -> None:
+        self.serve = serve
         self.twins = tuple(twins)
         self.profiles = profiles
         self._orx_profile: tuple[str, ...] = tuple(profiles.orx)
@@ -102,7 +113,7 @@ class TwinHostRole(Role):
 
     def resources(self, host: HostProtocol) -> list[Resource]:
         out: list[Resource] = []
-        if not self.twins and not self.logins:
+        if not self.twins and not self.logins and not self.serve:
             return out
         sudo = host.os.sudo_group()
 
@@ -123,12 +134,22 @@ class TwinHostRole(Role):
                 out.append(User(name=login, shell=""))
 
         # 3. data roots
-        if self.twins:
+        # a served DEVX's place is made inside /data, with or without a [[twin]] (8.17.3)
+        if self.twins or self.serve:
             out.append(Directory("/data", owner="root", group="root", mode=DATA_ROOT_MODE))
+        if self.twins:
             out.append(Directory(PUBLIC_ROOT, owner="root", group="root", mode=DATA_ROOT_MODE))
             for parent in dict.fromkeys(posixpath.dirname(t.area) for t in self.twins):
                 if parent not in ("/", "/data", PUBLIC_ROOT) and parent not in _LEVEL_PATHS:
                     out.append(Directory(parent, owner="root", group="root", mode="0755"))
+
+        if self.serve:
+            for path in (CGS_ROOT, TEMPKEYS_DIR):
+                out.append(
+                    Directory(
+                        path, owner=PROFILE_ORX, group=PROFILE_ORX, mode=CGS_ROOT_MODE, private=True
+                    )
+                )
 
         # 4. per twin
         for twin in self.twins:

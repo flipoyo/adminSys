@@ -5,6 +5,11 @@ People of the default declaration: alice (ORX), bob (DEVX), carol (USRX); one tw
 
 from __future__ import annotations
 
+import base64
+import json
+import shlex
+import struct
+
 import pytest
 
 from conftest import ACCOUNT, APPLY, GATE_PATH, PLAN, declaration
@@ -165,7 +170,7 @@ def test_two_twins_stay_apart(machine):
 def test_plan_changes_nothing(machine):
     # A machine with something to change: a plan must still leave every bit as it was.
     machine.run(APPLY).check()
-    machine.run(f"chmod 0755 {HOME}/.cgs && echo x >> /etc/sudoers.d/tw-connect").check()
+    machine.run(f"chmod 0755 {HOME}/.cgs && chmod 0700 {KEYS}").check()
     trees = "/etc /home /var /data /usr/local"
     snapshot = (
         f"find {trees} -printf '%p %M %U:%G %s %l\\n' | sort; getfacl -R -P -p {trees};"
@@ -188,3 +193,187 @@ def test_asys_users_alone_gives_the_same_access(machine):
     machine.run(f"asys users {GATE_PATH} --yes").check()
     assert can(machine, "bob", "w", DATA) and not can(machine, "carol", "r", DATA)
     assert not can(machine, "bob", "r", f"{HOME}/.cgs")
+
+
+# -- who may enter (GateServe, lane HOST): the real resources, applied by the real engine ------
+
+SERVE_APPLY = """
+import json, sys
+from adminsys.core.errors import SafetyRefusal
+from adminsys.engine.apply import apply_plan
+from adminsys.engine.plan import build_plan, render_plan
+from adminsys.gate.schema import Profiles
+from adminsys.host import detect_host
+from adminsys.roles.host_entry import HostEntryRole
+from adminsys.roles.twin_host import TwinHostRole
+
+mode, keys = sys.argv[1], json.loads(sys.argv[2])
+profiles = Profiles.from_declared(("alice",), ("bob",), ("carol",))
+host = detect_host()
+plan = build_plan(
+    host, [TwinHostRole((), profiles, serve=True), HostEntryRole(True, profiles, keys)]
+)
+print(render_plan(plan))
+if mode == "apply":
+    try:
+        result = apply_plan(plan)
+    except SafetyRefusal as exc:
+        sys.exit(print(exc) or 3)
+    if result.failed:
+        sys.exit(print(result.failed.label, result.error) or 1)
+elif mode == "last":
+    open("/tmp/last", "w").write(plan.changes()[-1].command)
+"""
+DROPIN = "/etc/ssh/sshd_config.d/01-adminsys-hardening.conf"
+ALLOW = "AllowGroups as-usrx sudo"
+
+
+def public_key(seed: str) -> str:
+    raw = struct.pack(">I", 11) + b"ssh-ed25519" + struct.pack(">I", 32) + seed.encode() * 32
+    return f"ssh-ed25519 {base64.b64encode(raw).decode()} {seed}@laptop"
+
+
+def serve(machine, *logins: str, mode: str = "apply", env: str = ""):
+    machine.write("/root/serve.py", SERVE_APPLY)
+    keys = json.dumps([[name, [public_key(name[0])]] for name in logins])
+    return machine.run(f"{env} python /root/serve.py {mode} {shlex.quote(keys)}")
+
+
+def test_a_serving_gate_converges_and_admits_its_profiles_and_administrators(machine):
+    serve(machine, "alice", "carol").check()
+    assert machine.run(f"cat {DROPIN}").check().output == ALLOW
+    calls = machine.run("cat /run/sandbox/calls").check().output.splitlines()
+    assert calls == ["sshd -t", "systemctl reload-or-restart ssh"]
+    again = serve(machine, "alice", "carol", mode="plan").check().output
+    assert "0 to add, 0 to change" in again, again
+    stat = machine.run("stat -c '%U:%G %a %n' /home/carol/.ssh{,/authorized_keys}").check()
+    assert stat.output.splitlines() == [
+        "carol:carol 700 /home/carol/.ssh",
+        "carol:carol 600 /home/carol/.ssh/authorized_keys",
+    ]
+    assert machine.as_user("carol", "cat ~carol/.ssh/authorized_keys").check().output == public_key(
+        "c"
+    )
+
+
+def test_the_back_end_is_as_orx_only(machine):
+    serve(machine, "alice").check()
+    listing = machine.run("stat -c '%U:%G %a' /var/.cgs /var/.cgs/.tempkeys").check().output
+    assert listing.splitlines() == ["as-orx:as-orx 700"] * 2
+    machine.as_user("as-orx", "touch /var/.cgs/.tempkeys/x").check()
+    for user in ("alice", "bob", "carol"):
+        assert not any(can(machine, user, flag, "/var/.cgs") for flag in "rwx")
+
+
+@pytest.mark.parametrize("command", ["sshd", "systemctl"])
+def test_a_refused_configuration_or_reload_leaves_no_allow_groups(machine, command):
+    machine.run(f"touch /run/sandbox/{command}-refuses").check()
+    result = serve(machine, "alice")
+    assert result.returncode == 1 and "AllowGroups" in result.output, result.output
+    assert machine.run(f"test -e {DROPIN}").returncode == 1
+    calls = machine.run("cat /run/sandbox/calls").check().output
+    assert ("systemctl" in calls) is (command == "systemctl"), calls
+
+
+def test_no_administrator_key_means_nothing_is_run(machine):
+    result = serve(machine, "carol")
+    assert result.returncode == 3 and "nothing was run" in result.output, result.output
+    assert machine.run("getent passwd carol").returncode != 0
+    assert machine.run(f"test -e {DROPIN}").returncode == 1
+
+
+def test_the_caller_who_would_be_shut_out_is_refused(machine):
+    result = serve(machine, "alice", env="SUDO_USER=mallory")
+    assert result.returncode == 3 and machine.run(f"test -e {DROPIN}").returncode == 1
+    serve(machine, "alice", env="SUDO_USER=alice").check()
+
+
+def test_sudo_from_a_root_shell_is_not_a_caller_to_keep(machine):
+    serve(machine, "alice", env="SUDO_USER=root").check()  # the plan and the command
+    assert machine.run(f"cat {DROPIN}").output == ALLOW
+
+
+def test_a_serving_gate_without_a_twin_has_data(machine):
+    serve(machine, "alice").check()
+    assert machine.run("stat -c '%U:%G %a' /data").check().output == "root:root 755"
+    assert machine.run("test -e /data/twin").returncode == 1
+
+
+def test_the_last_check_looks_at_the_machine_before_it_writes(machine):
+    """The plan counted a key that is not there when the command runs: nothing is written."""
+    serve(machine, "alice").check()
+    machine.run(f"rm {DROPIN}").check()
+    serve(machine, "alice", mode="last").check()
+    machine.run("mv /home/alice/.ssh/authorized_keys /tmp/held").check()
+    result = machine.run("bash /tmp/last")
+    assert result.returncode == 1 and "no member of sudo has a key" in result.output, result.output
+    assert machine.run(f"test -e {DROPIN}").returncode == 1
+    machine.run("mv /tmp/held /home/alice/.ssh/authorized_keys && bash /tmp/last").check()
+    assert machine.run(f"cat {DROPIN}").output == ALLOW
+
+
+def test_an_expired_login_is_opened_again(machine):
+    serve(machine, "alice", "carol").check()
+    machine.run("usermod -L -e 1 carol").check()
+    serve(machine, "alice", "carol").check()
+    assert machine.run("getent shadow carol").output.split(":")[7] == ""
+
+
+def victim(machine) -> str:
+    machine.run("install -d /srv/dir && echo untouched > /srv/victim && chmod 644 /srv/victim")
+    return "stat -c '%U:%G %a' /srv/victim /srv/dir; cat /srv/victim; ls -A /srv/dir"
+
+
+@pytest.mark.parametrize(
+    "trap",
+    [
+        "mkdir -m 700 ~/.ssh && ln -s /srv/victim ~/.ssh/authorized_keys",
+        "mkdir -m 700 ~/.ssh && ln -s /srv/dir/made ~/.ssh/authorized_keys",
+        "ln -s /srv/dir ~/.ssh",
+    ],
+    ids=["file", "dangling", "folder"],
+)
+def test_a_link_in_a_home_is_never_followed_by_root(machine, trap):
+    serve(machine, "alice").check()
+    look = victim(machine)
+    before = machine.run(look).check().output
+    machine.as_user("carol", f"HOME=/home/carol; {trap}").check()
+    result = serve(machine, "alice", "carol")
+    assert result.returncode == 1 and "authorized_key carol" in result.output, result.output
+    assert machine.run(look).output == before
+
+
+def test_the_real_sshd_accepts_the_line_and_reads_it(machine):
+    if machine.run("test -x /usr/sbin/sshd").returncode != 0:
+        pytest.skip("no sshd on this machine")
+    serve(machine, "alice").check()
+    machine.run("echo 'sshd:x:999:65534::/run/sshd:/usr/sbin/nologin' >> /etc/passwd").check()
+    machine.run("mkdir -p -m 755 /run/sshd && ssh-keygen -q -t ed25519 -N '' -f /tmp/hk").check()
+    shown = machine.run("/usr/sbin/sshd -T -f /etc/ssh/sshd_config -h /tmp/hk").check().output
+    assert [w for w in shown.splitlines() if w.startswith("allowgroups ")] == [
+        "allowgroups as-usrx",
+        "allowgroups sudo",
+    ]
+
+
+def test_asys_profile_answers_from_the_real_groups(machine):
+    serve(machine, "alice").check()
+    machine.run("useradd -m dave").check()
+    for user, word, code in [
+        ("alice", "orx", 0),
+        ("bob", "devx", 0),
+        ("carol", "usrx", 0),
+        ("dave", "unregistered", 3),
+    ]:
+        got = machine.as_user(user, "asys-profile")
+        assert (got.output, got.returncode) == (word, code)
+
+
+def test_asys_apply_of_a_declaration_with_serve(machine):
+    text = declaration() + f'[keys]\nalice = ["{public_key("a")}"]\n'
+    text += '[serve]\ngate = "SANDBOX"\nprefix = "ht"\ntransfer = "gitlab:htas1"\n'
+    text += 'branch = "HT-BETA"\nfallback_branch = "main"\ntwins = ["synthcase"]\n'
+    machine.write(GATE_PATH, text)
+    machine.run(APPLY).check()
+    assert machine.run(f"cat {DROPIN}").check().output == ALLOW
+    assert "0 to add, 0 to change" in machine.run(PLAN).check().output

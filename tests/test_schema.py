@@ -10,6 +10,7 @@ from adminsys.gate.schema import (
     RESERVED_PREFIXES,
     Gate,
     Profiles,
+    ServeConfig,
     Twin,
     is_reserved,
     validate,
@@ -221,3 +222,94 @@ def test_account_length_and_names():
     assert validate(_full(twins=[{"cgs": "x", "account": ok}])).twins[0].account == ok
     for acc in ("a" * 28, "", "devx-htas", "usrx-htas", "as-orx", "as-htas"):
         bad(_full(twins=[{"cgs": "x", "account": acc}]), "twin[0].account")
+
+
+SERVE = {
+    "gate": "MOLO1",
+    "prefix": "ht",
+    "transfer": "gitlab:htas1",
+    "branch": "HT-BETA",
+    "fallback_branch": "main",
+    "twins": ["synthcase", "other2"],
+}
+KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB a@b"
+
+
+def test_serve_and_keys():
+    g = validate({**GOOD, "serve": SERVE, "keys": {"carol": [KEY], "alice": []}})
+    assert g.serve == ServeConfig(
+        "MOLO1", "ht", "gitlab:htas1", "HT-BETA", "main", ("synthcase", "other2")
+    )
+    assert g.keys == (("carol", (KEY,)), ("alice", ()))
+    plain = validate(GOOD)
+    assert plain.serve is None and plain.keys == ()
+
+
+@pytest.mark.parametrize("key", sorted(SERVE))
+def test_every_serve_key_is_required(key):
+    bad({**GOOD, "serve": {k: v for k, v in SERVE.items() if k != key}}, f"serve.{key}")
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("gate", "molo1"),
+        ("gate", "MOLO1\n"),
+        ("prefix", "h-t"),
+        ("transfer", "MOLO1:x"),
+        ("transfer", "gitlab:a/b"),
+        ("branch", "-x"),
+        ("fallback_branch", "a b"),
+        ("twins", "synthcase"),
+        ("twins", ["Synth"]),
+        ("twins", ["a|b"]),
+        ("twins", ["a", "a"]),
+    ],
+)
+def test_bad_serve_value_names_the_key(key, value):
+    bad({**GOOD, "serve": {**SERVE, key: value}}, f"serve.{key}")
+
+
+def test_unknown_serve_key_and_table_types():
+    bad({**GOOD, "serve": {**SERVE, "x": 1}}, "serve")
+    bad({**GOOD, "serve": 1}, "serve")
+    bad({**GOOD, "keys": []}, "keys")
+
+
+@pytest.mark.parametrize(
+    ("keys", "fragment"),
+    [
+        ({"mallory": [KEY]}, "not a login"),
+        ({"carol": KEY}, "keys.carol"),
+        ({"carol": [1]}, "keys.carol[0]"),
+        ({"carol": ['command="x" ' + KEY]}, "keys.carol[0]"),
+        ({"carol": [KEY + "\nssh-rsa x"]}, "keys.carol[0]"),
+        ({"carol": [KEY.replace(" ", "\x0b", 1)]}, "keys.carol[0]"),
+    ],
+)
+def test_bad_keys(keys, fragment):
+    bad({**GOOD, "keys": keys}, fragment)
+
+
+def test_a_served_place_is_nobody_s_name():
+    host = {"usrx": ["synthcase-1"]}
+    bad({"gate": {"name": "g"}, "host": host, "serve": SERVE}, "host.usrx")
+    bad({**_full(twins=[{"cgs": "x", "account": "other2-30"}]), "serve": SERVE}, "twin.account")
+    assert validate({"gate": {"name": "g"}, "host": host}).serve is None
+    validate({"gate": {"name": "g"}, "host": {"usrx": ["synthcase"]}, "serve": SERVE})
+
+
+@pytest.mark.parametrize("login", ["bob\n", "alice\n"])
+def test_a_newline_after_a_login_or_an_account_is_refused(login):
+    bad(_full({"usrx": [login]}), "host.usrx[0]")
+    bad(_full(twins=[{"cgs": "x", "account": login}]), "twin[0].account")
+
+
+@pytest.mark.parametrize("login", ["root", "nobody"])
+@pytest.mark.parametrize("profile", ["orx", "devx", "usrx"])
+def test_a_system_login_is_refused_in_host(profile, login):
+    bad(_full({profile: [login]}), f"host.{profile}[0]")
+
+
+def test_serve_needs_a_twin():
+    bad({**GOOD, "serve": {**SERVE, "twins": []}}, "serve.twins")

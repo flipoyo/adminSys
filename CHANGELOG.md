@@ -3,6 +3,43 @@
 Versions follow [Semantic Versioning](https://semver.org). The version is written in
 `pixi.toml`, `pyproject.toml` and `lib/common.sh`.
 
+## 0.8.0
+
+A GATE can now serve `tw-connect NAME`, the request `htbs` sends over ssh.
+
+- **Serving.** A `[serve]` table in the declaration makes a host a serving GATE. `asys tw-connect
+  NAME` installs the twin on the first call, updates it, records a new state (`release freeze`)
+  only when its content changed, delivers it in `/home/NAME-i` and, for a DEVX, in `/data/NAME-i`
+  with a `.local` repository, and answers with one TOML document. `asys twin install NAME` does
+  the install ahead of the first call.
+- **Registration.** `asys register` adds the person an `htbs` request names, with their public
+  keys (`[keys]`), and applies; `asys unregister LOGIN` cuts the access first, then applies. A
+  login written in a request never takes over an account that exists: only `--login` does.
+  `unregister` refuses the caller and the last ORX login that can get in.
+- **Who may enter.** A serving GATE admits `as-usrx` and the administrative group only
+  (`sshd AllowGroups`), refused when no administrator would keep a key. It also installs
+  `asys-profile`. Public keys are now written as their user, never as root.
+- **Changed: `tw-connect`.** The command is `tw-connect NAME`. `tw-serve`, its per-account sudo
+  lines and the `dev` forms are removed: one sudo rule, for `as-usrx`, runs `tw-gate`. It is
+  installed on a serving GATE only, and only from a checkout that root alone can change.
+  `asys rebuild twin` now bootstraps the twin recipe as its account.
+- **Changed: `asys twin-ready`.** The `serve-*` checks are replaced by one host report of a
+  serving GATE, `twin (serve)`: the plan is empty, `as-usrx` may run `tw-gate`, and `as-orx` can
+  use the `cgs` environment and `sshKeyGen`.
+- **By hand, on a serving GATE.** A checkout owned by root with its `cgs` environment and
+  `sshKeyGen` installed, the temporary keys (`genkey temp create`), the `known_hosts` of
+  `as-orx`, and the branch `<TW>_<branch>` on `<TW>-pipeline`, once per twin. The temporary keys
+  live 30 days at most: serving stops unless ORX makes and registers new ones.
+- **Documents.** New `TUTOS/Serve-a-twin.md`; `README.md`, `docs/02-accounts-and-access.md`
+  and the three other host tutorials follow.
+- **A host that ran 0.7.0** keeps `/usr/local/lib/tw/tw-serve` and, unless it serves, the old
+  `tw-connect` and `/etc/sudoers.d/tw-connect`: `asys` removes nothing.
+- **Not yet working with `htbs`.** A USRX bootstrap still stops on the `.local` it may not read,
+  and ComplexGitSync 9.6.0 does not accept the `MOLO1:` address the answer gives.
+- Ran on: an Ubuntu workstation only, on fakes and in the sandbox (1110 passed, 7 skipped for
+  lack of podman), and `cgitsync` 9.6.0 by hand against local stand-in remotes. **Not run** on
+  AlmaLinux, on any real host, with a real provider or with the `htbs` client.
+
 ## 0.7.1
 
 Fixes of 0.7.0 found by the new sandbox tests, and the end of AccessProfiles.

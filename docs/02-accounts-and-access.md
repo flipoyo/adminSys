@@ -281,16 +281,27 @@ Each twin has its own Unix account (`ht-$TW-$i`, or `ht-$TW` for the latest gene
 27 characters). The per-twin groups `devx-<account>` and `usrx-<account>` are derived by
 `asys users` from the profiles; nobody writes them. The profiles are locked and nobody logs in
 as one; a login is created locked, and logs in by key. A login or account starting with `as-`
-is refused, and so is a `[[person]]` table (the old per-twin declaration). A login has **three
+is refused, and so is a `[[person]]` table (the old per-twin declaration).
+
+**A serving GATE** (a `[serve]` table) also answers `tw-connect NAME`. There, **no registration,
+no access**: `asys register` adds a person's login and public key from their request, `asys
+unregister` removes their access (it locks the account and removes its keys; an open session is
+not cut), and sshd admits only `as-usrx` and the admin group. `asys` writes that `AllowGroups`
+line itself: do not add the one of [section 5](#5-protect-the-access) by hand. A login can check
+itself with `asys-profile`. The steps are in
+[TUTOS/Serve-a-twin.md](../TUTOS/Serve-a-twin.md).
+
+A login has **three
 places** to know: `/var/twin/<account>` (sensitive, the account only), `/data/twin/<account>`
 (development, DEVX) and `/home/<login>/twin/<account>` (the answer it receives; USRX never reads
-`/data`). The rules are in `AdditionalSpecs.md` section 8.16, the tutorial in
+`/data`). On a serving GATE, `tw-connect` also delivers `/home/NAME-i` (read-only) to everyone
+registered and `/data/NAME-i` to DEVX. The rules are in `AdditionalSpecs.md` sections 8.16 and 8.17, the tutorial in
 [TUTOS/Groups-logins-ACL.md](../TUTOS/Groups-logins-ACL.md), and who reads what in
 [06](06-data-on-a-host.md).
 
 ## Checklist: new user
 
-1. On a twin host: give the login a profile in `[host]` of the declaration (`orx`, `devx` or `usrx`), then `asys users GATE.toml`; otherwise `useradd -m -s /bin/bash` (`-G <admin-group>` for an admin), temporary `passwd` + `passwd -e`, `id` to check
+1. On a serving GATE: check who asks, then `asys register request.toml [--profile devx]` (it declares the login, makes the account and installs the key), and copy `/etc/adminsys/gate.toml` back to the secrets repository. On another twin host: give the login a profile in `[host]` of the declaration (`orx`, `devx` or `usrx`), then `asys users GATE.toml`; otherwise `useradd -m -s /bin/bash` (`-G <admin-group>` for an admin), temporary `passwd` + `passwd -e`, `id` to check
 2. `usermod -aG` team group (and `ssh-users` if you use `AllowGroups`)
 3. They run `ssh-copy-id` and test key login (`IdentitiesOnly=yes`); admins also test `sudo whoami`
 4. Quota set on `/home`
@@ -299,7 +310,9 @@ places** to know: `/var/twin/<account>` (sensitive, the account only), `/data/tw
 
 ## Checklist: departure
 
-On a twin host, first remove the login from the lists of `[host]` and run `asys users GATE.toml`
+On a serving GATE, first run `asys unregister <login>`, end their sessions, and copy
+`/etc/adminsys/gate.toml` back. On another twin host, first remove the login from the lists of
+`[host]` and run `asys users GATE.toml`
 (it drops the login from the profile and the twin groups; it keeps the account). Then
 `chage -E 0` → nologin → empty `authorized_keys` → end sessions → `find -user` → archive →
 revoke keys elsewhere → `userdel -r` after retention.

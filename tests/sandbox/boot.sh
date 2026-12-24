@@ -59,6 +59,16 @@ chmod 440 "$e/sudoers"
 cp "$(readlink -f /usr/bin/sudo)" "$r/usr/local/bin/sudo"
 chmod 4755 "$r/usr/local/bin/sudo"
 
+# sshd and the service manager are stand-ins: they log their call in /run/sandbox/calls and
+# fail while /run/sandbox/<name>-refuses exists. No daemon runs in the sandbox.
+mkdir -p "$r/run/sandbox" "$e/ssh/sshd_config.d"
+printf 'Include /etc/ssh/sshd_config.d/*.conf\n' > "$e/ssh/sshd_config"
+for n in sshd systemctl; do
+  printf '#!/bin/sh\necho "%s $*" >> /run/sandbox/calls\n[ ! -e /run/sandbox/%s-refuses ]\n' \
+    "$n" "$n" > "$r/usr/local/sbin/$n"
+  chmod 755 "$r/usr/local/sbin/$n"
+done
+
 for d in src share bin lib common os tests .pixi/envs/py; do
   [ -d "$repo/$d" ] || continue
   mkdir -p "$r$repo/$d"

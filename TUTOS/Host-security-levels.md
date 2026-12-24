@@ -46,9 +46,9 @@ are those of the MOLO1 host the map was drawn from.
 |---|---|---|---|
 | `/` | 147 G | the system, `/etc`, `/usr/local` | rw, relatime |
 | `/boot`, `/boot/efi` | 5 G, 0.5 G | boot; vfat for the EFI | rw |
-| `/var` | 782 G | `/var/twin` (sensitive), `/var/lib/twin-keys`, logs | rw, relatime |
-| `/home` | 781 G | the homes of logins, profiles and twins | rw, relatime |
-| `/data` | 2.0 T | `/data/twin` (development) | rw, relatime |
+| `/var` | 782 G | `/var/twin` (sensitive), `/var/lib/twin-keys`, `/var/.cgs` (serving GATE), logs | rw, relatime |
+| `/home` | 781 G | the homes of logins, profiles and twins; the delivered `/home/NAME-i` | rw, relatime |
+| `/data` | 2.0 T | `/data/twin` (development); the delivered `/data/NAME-i` | rw, relatime |
 | `/tmp` | 16 G (tmpfs) | temporary files | nosuid, nodev |
 
 ## Levels
@@ -79,9 +79,25 @@ table and that section differ, the section wins.
 | as-usrx (USRX) | read | none | none | none | none | read | its own |
 | the twin's account | read | write | write | write | write | write | none |
 
-A profile acts as a twin's account only through `tw-connect`, that is through sudo limited to
-`tw-serve`, and never through a shell (see section 4 of
+No profile gets a shell as a twin's account or any other user. The one thing sudo gives as-usrx
+is `tw-gate`, behind `tw-connect` (see section 4 of
 [Groups-logins-ACL.md](Groups-logins-ACL.md)).
+
+## What a serving GATE adds
+
+These places come with `[serve]` ([Serve-a-twin.md](Serve-a-twin.md)); the frozen text is in
+[section 8.17.3](../.agent/.local/.localSpec/AdditionalSpecs.md) of AdditionalSpecs.
+
+| Place | Write | Also read |
+|---|---|---|
+| `/etc/adminsys/gate.toml` (logins and public keys), `0600` | root | nobody |
+| `/etc/adminsys/serve.toml` (no login, key or address), `0644` | root | all |
+| `/var/.cgs`, with the temporary keys of `as-orx` | as-orx | nobody |
+| `/home/NAME-i` | as-orx | as-usrx, so every profile |
+| `/data/NAME-i` | as-orx, as-devx | none; never as-usrx |
+| `/var/log/asys-serve-<TW>.log`, `0600` | root | nobody |
+
+Login is also restricted: sshd admits only `as-usrx` and the administrative group.
 
 ## Hardening — PROPOSED, NOT APPLIED
 

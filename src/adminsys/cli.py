@@ -3,8 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
+import importlib
+import os
+import re
+import shlex
 import sys
-from collections.abc import Callable, Sequence
+import tomllib
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -18,8 +24,11 @@ RUNNER_FACTORY: Callable[[], Runner] = Runner
 
 EXIT_OK, EXIT_ERROR, EXIT_USAGE, EXIT_REFUSED, EXIT_NOT_READY = 0, 1, 2, 3, 4
 
-NEEDS_GATE = ("gate", "twin-host", "tw-connect")
+NEEDS_GATE = ("gate", "twin-host", "tw-connect", "host-entry")
 SYSTEM_ROLES = ("base", "build", "ssh-harden")
+
+GATE_COPY = "/etc/adminsys/gate.toml"  # the GATE's own copy of the declaration (8.17.1)
+_SERVED_NAME = re.compile(r"[a-z][a-z0-9]*")
 
 
 class UsageError(AdminSysError):
@@ -68,7 +77,7 @@ def build_parser() -> argparse.ArgumentParser:
     rb_host = rebuild_sub.add_parser("host", help="/opt/adminSys at REF, pixi install -e py")
     rb_host.add_argument("--ref", required=True, metavar="REF", help="branch, tag or commit")
     rb_host.add_argument("--dir", metavar="PATH", default="/opt/adminSys", help="the checkout")
-    rb_twin = rebuild_sub.add_parser("twin", help="the environment of a twin, through tw-serve")
+    rb_twin = rebuild_sub.add_parser("twin", help="the environment of a twin")
     rb_twin.add_argument("account", metavar="ACCOUNT", help="account of a declared twin")
     rb_twin.add_argument("gate", metavar="GATE.toml", help="gate declaration")
     rb_twin.add_argument("--dev", metavar="STR", default="", help="the dev form of the recipe")
@@ -83,6 +92,34 @@ def build_parser() -> argparse.ArgumentParser:
     ready.add_argument("--deep", action="store_true", help="walk the whole tree of each home")
     ready.add_argument("--root", metavar="PATH", default="/", help="root of the filesystem")
     ready.set_defaults(func=cmd_twin_ready)
+
+    connect = sub.add_parser("tw-connect", help="serve the twin NAME to the SUDO_USER login")
+    connect.set_defaults(func=cmd_tw_connect)
+    twin = sub.add_parser("twin", help="the served twins of a GATE")
+    twin_sub = twin.add_subparsers(dest="twin_action", metavar="ACTION", required=True)
+    install = twin_sub.add_parser("install", help="install NAME ahead of its first tw-connect")
+    install.set_defaults(func=cmd_twin_install)
+    for p in (connect, install):
+        p.add_argument("name", metavar="NAME", help="a twin of [serve] twins")
+        p.add_argument("--dry-run", action="store_true", help="print the bash, run nothing")
+
+    register = sub.add_parser("register", help="declare the login of an htbs request and apply")
+    register.add_argument("file", metavar="FILE", help="the request, or - for standard input")
+    register.add_argument(
+        "--profile", choices=("usrx", "devx", "orx"), default="usrx", help="default: usrx"
+    )
+    register.add_argument("--login", metavar="L", default="", help="the login, over the request")
+    register.set_defaults(func=cmd_register)
+    unregister = sub.add_parser("unregister", help="remove a declared login and lock it")
+    unregister.add_argument("login", metavar="LOGIN", help="a declared login")
+    unregister.set_defaults(func=cmd_unregister)
+    for p in (register, unregister):
+        p.add_argument(
+            "--gate", metavar="GATE.toml", default=GATE_COPY, help=f"default: {GATE_COPY}"
+        )
+        p.add_argument("--dry-run", action="store_true", help="print the bash, write nothing")
+        p.add_argument("--yes", action="store_true", help="do not ask for confirmation")
+        p.set_defaults(root="/")
 
     hosts = sub.add_parser(
         "hosts", help="the host inventory (needs the unlocked secrets repository)"
@@ -160,9 +197,13 @@ def _role_options(name: str, gate: Any) -> dict[str, Any]:
     if name == "gate":
         return {"gate": gate}
     if name == "twin-host":
-        return {"twins": gate.twins, "profiles": gate.profiles, "orx": gate.orx}
+        options = {"twins": gate.twins, "profiles": gate.profiles, "orx": gate.orx}
+        return options if gate.serve is None else {**options, "serve": True}
     if name == "tw-connect":
-        return {"twins": gate.twins}
+        options = {"twins": gate.twins}
+        return options if gate.serve is None else {**options, "serve": gate.serve}
+    if name == "host-entry":
+        return {"serve": gate.serve is not None, "profiles": gate.profiles, "keys": gate.keys}
     return {}
 
 
@@ -219,25 +260,40 @@ def cmd_plan(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def _finish(plan: Any, yes: bool) -> int:
-    """Print the plan, refuse on a refusal, confirm, apply."""
-    from adminsys.engine.apply import apply_plan
+def _confirm(yes: bool, question: str) -> None:
+    if yes:
+        return
+    if not sys.stdin.isatty():
+        raise SafetyRefusal("no terminal to confirm on: pass --yes")
+    if input(question).strip().lower() not in ("y", "yes"):
+        raise SafetyRefusal("not confirmed")
+
+
+def _show(plan: Any, refused: str = "the plan holds a refusal: nothing was run") -> None:
+    """Print the plan; raise on a refusal."""
     from adminsys.engine.plan import render_plan
 
     print(render_plan(plan))
     if _refusals(plan):
-        raise SafetyRefusal("the plan holds a refusal: nothing was run")
-    if not yes:
-        if not sys.stdin.isatty():
-            raise SafetyRefusal("no terminal to confirm on: pass --yes")
-        if input("Apply this plan? [y/N] ").strip().lower() not in ("y", "yes"):
-            raise SafetyRefusal("not confirmed")
+        raise SafetyRefusal(refused)
+
+
+def _apply(plan: Any) -> int:
+    from adminsys.engine.apply import apply_plan
+
     result = apply_plan(plan)
     if result.failed is not None:
         print(f"asys: failed: {result.failed.label}: {result.error}", file=sys.stderr)
         return EXIT_ERROR
     print(f"applied {len(result.applied)} change(s)")
     return EXIT_OK
+
+
+def _finish(plan: Any, yes: bool) -> int:
+    """Print the plan, refuse on a refusal, confirm, apply."""
+    _show(plan)
+    _confirm(yes, "Apply this plan? [y/N] ")
+    return _apply(plan)
 
 
 def cmd_apply(args: argparse.Namespace) -> int:
@@ -284,6 +340,188 @@ def cmd_twin_ready(args: argparse.Namespace) -> int:
     reports = twin_ready(host, gate, accounts, deep=args.deep)
     print(render_readiness(reports))
     return EXIT_OK if all(r.ok() for r in reports) else EXIT_NOT_READY
+
+
+# -- GateServe (8.17.9): serve.py and register.py are reached through these two only -----------
+
+
+def _serve_api() -> Any:
+    return importlib.import_module("adminsys.gate.serve")
+
+
+def _register_api() -> Any:
+    return importlib.import_module("adminsys.gate.register")
+
+
+def _require_root(what: str) -> None:
+    if not RUNNER_FACTORY().is_root():
+        raise NotRootError(f"{what} changes the machine and needs root")
+
+
+def _serving_host() -> Any:
+    from adminsys.host import detect_host
+
+    return detect_host(fs=Fs(Path("/")), runner=RUNNER_FACTORY())
+
+
+def _check_name(name: str) -> None:
+    if not _SERVED_NAME.fullmatch(name):
+        raise UsageError(f"bad NAME {name!r}: a lower-case letter, then letters or digits")
+
+
+def _serve_failed(exc: Any) -> int:
+    """The exit code a ServeError carries (8.17.9), with the one line of main()."""
+    kind = "refused" if exc.code == EXIT_REFUSED else "error"
+    print(f"asys: {kind}: {exc}", file=sys.stderr)
+    return exc.code
+
+
+def _serve_dry_run(name: str) -> int:
+    api = _serve_api()
+    try:
+        script = api.serve_script(name, api.load_settings(Fs(Path("/"))))
+    except api.ServeError as exc:
+        return _serve_failed(exc)
+    print(script.rstrip("\n"))
+    return EXIT_OK
+
+
+def cmd_tw_connect(args: argparse.Namespace) -> int:
+    """stdout holds the answer and nothing else."""
+    _check_name(args.name)
+    if args.dry_run:
+        return _serve_dry_run(args.name)
+    _require_root("tw-connect")
+    login = os.environ.get("SUDO_USER", "")  # never from an argument
+    if login in ("", "root"):
+        raise SafetyRefusal("no login: SUDO_USER is empty or root; run it through sudo")
+    api = _serve_api()
+    try:
+        with contextlib.redirect_stdout(sys.stderr):
+            served = api.serve(args.name, login, _serving_host())
+    except api.ServeError as exc:
+        return _serve_failed(exc)
+    sys.stdout.write(served.answer if served.answer.endswith("\n") else served.answer + "\n")
+    return EXIT_OK
+
+
+def cmd_twin_install(args: argparse.Namespace) -> int:
+    _check_name(args.name)
+    if args.dry_run:
+        return _serve_dry_run(args.name)
+    _require_root("twin install")
+    api = _serve_api()
+    try:
+        api.install(args.name, _serving_host())
+    except api.ServeError as exc:
+        return _serve_failed(exc)
+    print(f"installed {args.name}")
+    return EXIT_OK
+
+
+def _declaration_copy(args: argparse.Namespace) -> Path:
+    if not args.dry_run:
+        _require_root(args.command)  # before anything is saved
+    path = Path(args.gate)
+    if not path.is_file():
+        raise UsageError(f"{path}: no such declaration (--gate GATE.toml)")
+    return path
+
+
+def _gate_from_text(text: str) -> Any:
+    from adminsys.gate.schema import validate
+
+    return validate(tomllib.loads(text))
+
+
+def _print_script(plan: Any) -> int:
+    """The commands of a plan as bash; none when it holds a refusal."""
+    refused = _refusals(plan)
+    for entry in refused:
+        print(f"# refused: {entry.resource.describe()}: {entry.refusal}")
+    if refused:
+        return EXIT_REFUSED
+    for change in plan.changes():
+        print(f"# {change.label}")
+        print(change.command)
+    return EXIT_OK
+
+
+def _show_edit(args: argparse.Namespace, edit: Any) -> None:
+    mark = "# " if args.dry_run else ""  # a dry run prints bash
+    print(f"{mark}login {edit.login}, profile {edit.profile}")
+    for fingerprint in edit.fingerprints:
+        print(f"{mark}key {fingerprint}")
+
+
+def _save(api: Any, edit: Any) -> None:
+    api.save(edit)
+    print(f"saved {edit.path}: copy it back to adminSys-secrets")
+
+
+@contextlib.contextmanager
+def _after_save(path: Path) -> Iterator[list[int]]:
+    """Say how to finish when the role gate refuses or fails once the file is saved.
+
+    The body puts its exit code in the list it is given.
+    """
+    hint = f"asys: to finish: asys apply {shlex.quote(str(path))} --role gate"
+    code: list[int] = []
+    try:
+        yield code
+    except BaseException:
+        print(hint, file=sys.stderr)
+        raise
+    if code != [EXIT_OK]:
+        print(hint, file=sys.stderr)
+
+
+def cmd_register(args: argparse.Namespace) -> int:
+    """Plan the role gate of the new file, then confirm, save and apply."""
+    if args.file == "-" and not (args.yes or args.dry_run):
+        raise UsageError("register -: the request is on standard input, pass --yes or --dry-run")
+    path = _declaration_copy(args)
+    api = _register_api()
+    text = sys.stdin.read() if args.file == "-" else Path(args.file).read_text(encoding="utf-8")
+    request = api.Request.from_toml(text)
+    edit = api.register(path, request, profile=args.profile, login=args.login)
+    _show_edit(args, edit)
+    plan = _plan_roles(args, _make_roles(["gate"], _gate_from_text(edit.text)))
+    if args.dry_run:
+        return _print_script(plan)
+    _show(plan, "the plan holds a refusal: nothing was saved, nothing was run")
+    _confirm(args.yes, f"Change {path} and apply? [y/N] ")
+    _save(api, edit)
+    with _after_save(path) as code:
+        code.append(_apply(plan))
+    return code[0]
+
+
+def cmd_unregister(args: argparse.Namespace) -> int:
+    """Cut access first (the role unregister alone), save, then the role gate of the new file."""
+    path = _declaration_copy(args)
+    api = _register_api()
+    edit = api.unregister(path, args.login)
+    gate = _gate_from_text(edit.text)
+    _show_edit(args, edit)
+    cut = _plan_roles(args, [api.UnregisterRole(args.login)])
+    if args.dry_run:
+        status = _print_script(cut)
+        if status != EXIT_OK:
+            return status
+        print(f"# save {path}")
+        return _print_script(_plan_roles(args, _make_roles(["gate"], gate)))
+    _show(cut, "the plan holds a refusal: nothing was saved, nothing was run")
+    _confirm(args.yes, f"Cut the access of {args.login} and change {path}? [y/N] ")
+    if _apply(cut) != EXIT_OK:
+        print("asys: nothing was saved: run the same command again", file=sys.stderr)
+        return EXIT_ERROR
+    _save(api, edit)
+    with _after_save(path) as code:
+        plan = _plan_roles(args, _make_roles(["gate"], gate))
+        _show(plan, "the plan of the role gate holds a refusal")
+        code.append(_apply(plan))
+    return code[0]
 
 
 if __name__ == "__main__":

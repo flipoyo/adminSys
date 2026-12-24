@@ -6,7 +6,7 @@
 
 **What this document is.** A tutorial on how people reach a twin on a GATE host: the three
 access profiles, the groups of a twin, the ACLs (access control lists) that open its folders,
-and the one way a person runs as the twin, `tw-connect`.
+and how a person asks a GATE for a twin, `tw-connect`.
 
 **Why it exists.** Linux groups cannot nest, and an ACL is easy to get wrong in a way that
 locks ssh out or exposes a key. This page explains the model once, in words, so that the admin
@@ -14,8 +14,8 @@ can read a plan of `asys` and know why each line is there. The exact names and p
 frozen in [AdditionalSpecs.md](../.agent/.local/.localSpec/AdditionalSpecs.md) section 8.16;
 this page cites it and repeats none of its interfaces.
 
-**What you will find.** The model, ACLs in short, the ACLs of a twin, three rules, running as
-the twin, and how to apply and check it with `asys users`, `asys twin-ready` and
+**What you will find.** The model, ACLs in short, the ACLs of a twin, three rules, asking for
+a twin with `tw-connect`, and how to apply and check it with `asys users`, `asys twin-ready` and
 `asys rebuild`. Only roles appear here (ORX, DEVX, USRX): no login, address, key or host secret.
 
 **Who it is for.** The admin of a GATE who has read [Install a GATE](Install-a-GATE.md).
@@ -25,9 +25,10 @@ declaration of the host changes.
 
 ```mermaid
 graph LR
+    H["YOU ARE HERE"] -.-> P
     D["GATE.toml<br/>[host] orx, devx, usrx"] -->|"asys users"| P["profiles as-orx, as-devx, as-usrx<br/>and the groups of each twin"]
     P -->|"ACLs"| F["folders of the twin<br/>levels N1 to N6"]
-    P -->|"sudo, tw-serve only"| T["tw-connect<br/>YOU ARE HERE (section 4)"]
+    P -->|"sudo, tw-gate only"| T["tw-connect<br/>(section 4)"]
     R["asys twin-ready"] -->|"reads, changes nothing"| F
 ```
 
@@ -81,8 +82,8 @@ Each twin has three groups:
 | Group | Members | Gives |
 |---|---|---|
 | `ht-$TW-$i` | the account itself; **no human login, ever** | `/var/twin/ht-$TW-$i`, the sensitive data |
-| `devx-ht-$TW-$i` | the account, and the members of as-devx | `/data/twin/ht-$TW-$i`; `tw-connect` in dev mode |
-| `usrx-ht-$TW-$i` | the members of as-usrx | `tw-connect` in usr mode |
+| `devx-ht-$TW-$i` | the account, and the members of as-devx | `/data/twin/ht-$TW-$i`; the group of `asys rebuild twin --dev` |
+| `usrx-ht-$TW-$i` | the members of as-usrx | the group of `asys rebuild twin` |
 
 ## 2. ACLs in short
 
@@ -117,7 +118,7 @@ the plan.
 | `/home/ht-$TW-$i/*` and `.config` | via sudo | rwX | rX |
 | `/home/ht-$TW-$i/.ssh`, `.gnupg`, `.cgs` | via sudo | none | none |
 
-`/home/ht-$TW-$i/.config` holds the recipes (`.cgs` files) that `tw-connect` interprets. `asys`
+`/home/ht-$TW-$i/.config` holds the recipes (`.cgs` files) that `asys rebuild twin` uses. `asys`
 does not make it: the account does (ORX, `sudo -u ht-$TW-$i mkdir ~ht-$TW-$i/.config`), since
 as-devx cannot create anything in the home itself. The
 home's own folder is never open to group write; its content is, for as-devx. The ACLs reach
@@ -140,27 +141,33 @@ host; the twin's account can reach it and nothing else of that home.
 The frozen form of these rules is
 [AdditionalSpecs.md section 8.16.1](../.agent/.local/.localSpec/AdditionalSpecs.md).
 
-## 4. Running as the twin
+## 4. Asking for a twin: `tw-connect`
 
-A profile never gets a shell as the twin's account. It runs only `tw-serve`, through sudo and
-the file `/etc/sudoers.d/tw-connect`. **asys generates that file from the declared twins and
-installs it with a syntax check; never edit it by hand**, the next `asys users` or `asys
-apply` would put it back. ORX keeps full sudo.
-
-The user command is:
+A **serving GATE** is a host whose declaration has a `[serve]` table. There, a registered person
+(in any profile) asks for a twin. `htbs` sends it over ssh:
 
 ```bash
-tw-connect $TW [$i] [dev <str>]
+ssh GATE tw-connect NAME
 ```
 
-- no `dev`: usr mode, in the group `usrx-ht-$TW-$i`; it interprets `.config/$TW-$i.cgs`
-  (or `.config/$TW.cgs` with no `$i`);
-- `dev <str>`: dev mode, in the group `devx-ht-$TW-$i`; it interprets
-  `.config/$TW-$i-dev-<str>.cgs` (or `.config/$TW-dev-<str>.cgs`).
+`tw-connect` takes that one name and no other argument. It runs `tw-gate` through sudo, the only
+command the rule `/etc/sudoers.d/tw-connect` gives to `as-usrx`, and `tw-gate` runs `asys
+tw-connect NAME` as root. No profile gets a shell as another user. The profile is read from the
+caller's groups, never from an argument. **`asys` generates the sudoers file; never edit it by
+hand.** ORX keeps full sudo.
 
-Dev mode needs as-devx; usr mode needs as-usrx or as-devx. The real control is sudo, not the
-script. The scripts and the rule are `root:root` files under `/usr/local`; the frozen text is in
-[AdditionalSpecs.md section 8.16.6](../.agent/.local/.localSpec/AdditionalSpecs.md).
+The twin is then delivered in two places, besides the ones above:
+
+| Directory | Owner, group, mode | as-orx | as-devx | as-usrx |
+|---|---|---|---|---|
+| `/var/.cgs` (installs, states, temporary keys) | `as-orx:as-orx`, `0700` | rwx | none | none |
+| `/home/NAME-i` (tracked files and environment) | `as-orx:as-usrx`, `2750` | rwx | rx | rx |
+| `/data/NAME-i` (results, `.local.git`) | `as-orx:as-devx`, `2770` + ACL | rwx | rwx | none |
+
+On a serving GATE, sshd admits only `as-usrx` and the administrative group (`AllowGroups`), and
+`asys-profile` prints a login's profile. Registering people, keys and limits are in
+[Serve-a-twin.md](Serve-a-twin.md). The frozen text is in
+[AdditionalSpecs.md sections 8.16.6 and 8.17](../.agent/.local/.localSpec/AdditionalSpecs.md).
 
 ## 5. Apply and check
 
@@ -174,13 +181,16 @@ ASYS=/opt/adminSys/.pixi/envs/py/bin/asys
 sudo $ASYS users gate-example.toml          # profiles, logins, groups, members, ACLs, answer places
 sudo $ASYS twin-ready gate-example.toml     # read-only: can each side do what it should?
 sudo $ASYS twin-ready gate-example.toml ht-exampletwin --deep   # one twin, whole home tree
-sudo $ASYS rebuild host --ref main          # /opt/adminSys at a ref, environment, rights
-sudo $ASYS rebuild twin ht-exampletwin gate-example.toml        # the twin's environment, through tw-serve
+sudo $ASYS rebuild host --ref main          # /opt/adminSys at a ref, py environment, rights
+sudo $ASYS rebuild twin ht-exampletwin gate-example.toml        # the twin's environment, as its account
 ```
 
 `twin-ready` prints, per twin, one line per check on each side (ORX, DEVX, USRX): for example
 that DEVX writes `/data/twin/...` and is refused the home's `.ssh`, and that USRX is refused
-`/data`. It ends `ready: <n> of <m> twin(s)` and exits 0 when everything is ready, 4 when not.
+`/data`. On a serving GATE, when no account is named, it adds a report `twin (serve)`: the plan is
+empty, as-usrx may run `tw-gate`, as-orx can run `cgitsync` (`cgs-env`) and can use genkey
+(`genkey-env`). It does not check the temporary keys. It ends `ready: <n> of <m> twin(s)` and
+exits 0 when everything is ready, 4 when not.
 A change of the declaration is shown as `+` or `~` lines by `users` before anything runs. Quick
 checks by hand:
 
@@ -191,8 +201,10 @@ getfacl -p /var/twin/ht-$TW-$i /data/twin/ht-$TW-$i /home/ht-$TW-$i | grep -E 'a
 ```
 
 People must log out and back in to see new groups. A login removed from the declaration leaves
-its profile groups at the next apply; its account and home stay.
+its profile groups at the next apply; its account and home stay. On a serving GATE, use `asys
+register` and `asys unregister` ([Serve-a-twin.md](Serve-a-twin.md)).
 
 **What ran, and what did not.** MOLO1 has run this model by hand since 2026-12-21. Nothing of it
 has run through `asys users`, `asys twin-ready` or `asys rebuild` on a host yet; the verbs are
-tested on fake machines only. Plan first, and keep a second ssh session open.
+tested on fake machines only. `tw-connect NAME` has not run on a host either, and `htbs` does not
+yet work end to end ([known limits](Serve-a-twin.md#known-limits)). Plan first, and keep a second ssh session open.
