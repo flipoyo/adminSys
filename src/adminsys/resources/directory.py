@@ -76,12 +76,17 @@ class Directory(Resource):
     mode: str = "0755"  # "" leaves the mode as the account or another tool made it
     acl: tuple[AclEntry, ...] = ()
     quota: Quota | None = None
+    # A secret folder: closed to group and others, and no ACL (a parent with a default ACL
+    # would hand it one). Checked on an existing folder too, whatever `mode` says.
+    private: bool = False
 
     def __post_init__(self) -> None:
         if not self.path.startswith("/"):
             raise ValueError(f"directory path must be absolute: {self.path!r}")
         if self.mode and not _MODE_RE.match(self.mode):
             raise ValueError(f"invalid mode {self.mode!r}")
+        if self.private and (self.acl or (self.mode and int(self.mode, 8) & 0o077)):
+            raise ValueError(f"directory {self.path}: private excludes an ACL and an open mode")
 
     def describe(self) -> str:
         return f"directory {self.path}"
@@ -130,6 +135,8 @@ class Directory(Resource):
         mode = fs.stat_mode(self.path)
         if self.mode and (mode is None or mode != int(self.mode, 8)):
             diff["mode"] = "" if mode is None else format(mode, "04o")
+        if self.private and mode is not None and mode & 0o077:
+            diff["mode"] = format(mode, "04o")
         missing = self._acl_missing(host)
         if missing:
             diff["acl"] = missing
@@ -152,6 +159,11 @@ class Directory(Resource):
         specs = ",".join(e.spec() for e in entries)
         return f"setfacl -m {shlex.quote(specs)} {shlex.quote(self.path)}"
 
+    def _close_cmd(self) -> str:
+        # setfacl first: under an ACL, the group bits of chmod change the mask only.
+        q = shlex.quote(self.path)
+        return f"setfacl -b {q} ; chmod go= {q}"
+
     def _quota_cmd(self) -> str:
         assert self.quota is not None
         soft, hard = size_to_kib(self.quota.soft), size_to_kib(self.quota.hard)
@@ -168,6 +180,8 @@ class Directory(Resource):
                 f"{'-m ' + self.mode + ' ' if self.mode else ''}{q}"
             )
             parts = [install]
+            if self.private:
+                parts.append(self._close_cmd())
             if self.acl:
                 parts.append(self._acl_cmd(self.acl))
             if self.quota is not None:
@@ -183,6 +197,8 @@ class Directory(Resource):
         if self.mode and diff.keys() & {"mode", "owner", "group"}:
             # re-assert the mode after a chown, which may clear special bits
             parts.append(f"chmod {self.mode} {q}")
+        if self.private and diff.keys() & {"mode", "owner", "group"}:
+            parts.append(self._close_cmd())
         missing = diff.get("acl")
         if missing:
             parts.append(self._acl_cmd(missing))  # type: ignore[arg-type]

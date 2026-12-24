@@ -17,6 +17,8 @@ case "$mode" in
   *)   echo "unknown mode: $mode" >&2; exit 2 ;;
 esac
 root="$HOME"                                   # /home/<account> (sudo -H)
+# pixi is one file in /usr/local/bin, which the secure_path of the RHEL family leaves out.
+PATH="/usr/local/bin:$PATH"
 [ -f "$root/$cgs" ] || { echo "$acct: $cgs missing in $root, nothing to interpret" >&2; exit 3; }
 target="$(basename "$cgs" .cgs)"
 echo "$acct [$mode, group $(id -gn)]: interpreting $cgs"

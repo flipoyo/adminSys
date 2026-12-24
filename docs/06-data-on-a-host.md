@@ -45,7 +45,7 @@ One column per host. HTB1 is added when its takeover is done.
 | Development data and published outputs (`.bin`) | `/data/twin/<account>`, owner `<account>`, group `devx-<account>`, mode `2770` | the account and the DEVX profile; **USRX has no access** | DVC (below), Git for the code |
 | DVC remote store and cache | `/data/twin/<account>/dvc-store/` and `/data/twin/<account>/.dvc-cache/` | the account and the DEVX profile | `dvc push` and `dvc pull` against the store; **one store and one cache per twin, none shared between twins** |
 | The answer to a person | `/home/<login>/twin/<account>`, owner `<login>`, group `<account>`, mode `2770` | the login reads; the twin's account writes | the pipeline writes it when that person asks |
-| The account's `.cgs` folder, parent of the key place | `/home/<account>/.cgs`, owner `<account>`, mode as the account made it (not forced) | the account | it also holds the Operating Spaces the account installs |
+| The account's `.cgs` folder, parent of the key place | `/home/<account>/.cgs`, owner `<account>`, no ACL, no group or other bit | the account | it also holds the Operating Spaces the account installs |
 | The place of the UniversalKey | `/home/<account>/.cgs/.ukey`, mode `0700`, empty until a session | the account only | genkey copies the sealed key files in for a session |
 | `.cgitsync/.memory` and `.omniscience` of the twin's Operating Space | inside the Operating Space, under the place its `.cgs` gives | the account; the DEVX profile through Git | `pixi run cgitsync push --private` to its private remotes; recomposed elsewhere from there |
 | Host inventory and declarations | not on the host: the secrets repository on the admin's machine | the admin | its private remote, encrypted |
@@ -106,6 +106,9 @@ holds when the next plan ends `0 to add, 0 to change`.
 | `/home/<login>/twin/ht-synthcase-1` | `<login>:ht-synthcase-1` | `2770` |
 
 The homes of the two real persons of the host, not declared, stayed `0700`.
+
+The table is what that run showed. Since 2026-12-24 `asys` closes `.cgs` to everybody but the
+account (no ACL, no group or other bit), so a new apply shows one `~` on it.
 
 | Check | Result |
 |---|---|

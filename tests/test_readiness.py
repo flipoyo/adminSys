@@ -93,9 +93,9 @@ def test_ready_twin_holds_every_frozen_check():
     host = host_with(ScriptedRunner(ok_rules()))
     # "denied" probes run `test -r .. -o -x ..`; make those fail (refused) and writes fail for usrx
     host.runner.rules = {
-        "-- test -r": 1,
-        "-- test -w /home": 1,
-        "-- test -w": 0,
+        "-- bash -c 'test -r": 1,
+        "-- bash -c 'test -w /home": 1,
+        "-- bash -c 'test -w": 0,
         **ok_rules(),
     }
     (report,) = twin_ready(host, GATE)

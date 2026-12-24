@@ -174,7 +174,7 @@ class TwinHostRole(Role):
                     ),
                 )
             )
-            out.append(Directory(f"/home/{a}/{CGS_DIR}", owner=a, group=a, mode=""))
+            out.append(Directory(f"/home/{a}/{CGS_DIR}", owner=a, group=a, mode="", private=True))
             out.append(
                 Directory(f"/home/{a}/{CGS_DIR}/{HIDDEN_DIR}", owner=a, group=a, mode=PRIVATE_MODE)
             )

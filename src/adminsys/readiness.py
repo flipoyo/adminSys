@@ -1,6 +1,6 @@
 """twin-ready: is each declared twin ready for ORX, DEVX and USRX? Read-only (section 8.16.7).
 
-Every probe goes through host.runner.query (`runuser -u <profile user> -- test ...`,
+Every probe goes through host.runner.query (`runuser -u <profile user> -- bash -c 'test ...'`,
 `sudo -l -U <profile user>`) and host.fs; nothing is written. Acting as the profile users needs
 root: `twin_ready` raises NotRootError otherwise.
 """
@@ -70,16 +70,18 @@ class _Prober:
 
     def can(self, user: str, path: str, tests: str) -> bool:
         """True when `user` passes every test of `tests` ("r", "rx", "w", "rwx") on path."""
-        expr = " -a ".join(f"-{t} {shlex.quote(path)}" for t in tests)
-        return (
-            self.host.runner.query(f"runuser -u {shlex.quote(user)} -- test {expr}").returncode == 0
-        )
+        return self._test(user, " -a ".join(f"-{t} {shlex.quote(path)}" for t in tests))
+
+    def _test(self, user: str, expr: str) -> bool:
+        # The builtin of bash asks the kernel (access(2)). Some external `test` binaries
+        # (uutils, on Ubuntu) read the mode bits only and are wrong on every ACL.
+        command = f"runuser -u {shlex.quote(user)} -- bash -c {shlex.quote(f'test {expr}')}"
+        return self.host.runner.query(command).returncode == 0
 
     def refused(self, user: str, path: str) -> bool:
         """True when `user` can neither read nor traverse path."""
         q = shlex.quote(path)
-        res = self.host.runner.query(f"runuser -u {shlex.quote(user)} -- test -r {q} -o -x {q}")
-        return res.returncode != 0
+        return not self._test(user, f"-r {q} -o -x {q}")
 
     def sudo_rules(self, user: str) -> tuple[bool, str]:
         if user not in self._sudo:

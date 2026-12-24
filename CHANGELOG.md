@@ -3,6 +3,29 @@
 Versions follow [Semantic Versioning](https://semver.org). The version is written in
 `pixi.toml`, `pyproject.toml` and `lib/common.sh`.
 
+## 0.7.1
+
+Fixes of 0.7.0 found by the new sandbox tests, and the end of AccessProfiles.
+
+- **A twin `.cgs` folder is now closed to everybody but the account.** The default ACL of the home
+  was handed down to it, so the DEVX profile could write it and the USRX profile could read it.
+  It now has no ACL and no group or other bit; an apply closes one found open and shows one
+  change for it.
+- **`asys twin-ready` sees ACLs on Ubuntu.** It probed with the external `test`, which in uutils
+  reads the mode bits only; it now uses the bash builtin.
+- **`tw-serve` finds `pixi` on the RHEL family**, whose `secure_path` leaves out `/usr/local/bin`.
+- **Sandbox tests.** `tests/sandbox/` runs the real `asys apply`, `setfacl`, `sudo`, `tw-connect`
+  and `tw-serve` on a throwaway machine made of user namespaces, with no root and no container
+  engine, and judges what each person is then allowed. It skips, saying why, where the machine
+  cannot build it, and `pixi run test` now prints every skip reason.
+- **Documents.** `TUTOS/Groups-logins-ACL.md` and `TUTOS/Install-a-GATE.md` say who makes the
+  `.config` folder of a twin and how `.cgs` is closed; `docs/06` says what a new apply shows.
+- **AccessProfiles is dropped.** The closure on MOLO1 was never run and will not be: MOLO1 keeps
+  its hand-made setup, and the access model runs for real the first time on HTB1.
+- Ran on: an Ubuntu workstation only, on fakes and in the sandbox (722 passed, 7 skipped for lack
+  of podman). The RHEL cases of the sandbox are detection and commands on an Ubuntu kernel.
+  **Not run** on AlmaLinux or on any real host.
+
 ## 0.7.0
 
 AccessProfiles, waves F0, A and B: the host-wide profiles `as-orx`, `as-devx` and `as-usrx`, the

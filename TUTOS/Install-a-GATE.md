@@ -185,10 +185,10 @@ are in [Groups-logins-ACL.md](Groups-logins-ACL.md), the levels in
 |---|---|---|---|
 | `/var/twin/<account>` (or the `area` of the file) | the **sensitive** data | `<account>:<account>`, `0750` + ACL | the account; ORX reads; never DEVX or USRX |
 | `/data/twin/<account>` | the **development** data and the outputs the pipeline publishes | `<account>:devx-<account>`, `2770` + ACL | the account, DEVX and ORX; **no USRX access** |
-| `/home/<account>` | the twin's home, with its recipes in `.config` | `<account>:<account>`, `0750` + ACL | the account; DEVX writes the content, USRX reads |
+| `/home/<account>` | the twin's home, with its recipes in `.config` (the account makes that folder) | `<account>:<account>`, `0750` + ACL | the account; DEVX writes the content, USRX reads |
 | `/home/<login>/twin/<account>` | the twin's **answer** to that person | `<login>:<account>`, `2770` | the person; the account writes |
 | `/data`, `/data/twin` | parents only | `root:root`, `0755` | traverse only |
-| `/home/<account>/.cgs` | the account's own `.cgs` folder | `<account>:<account>`, default mode, never an ACL | the account |
+| `/home/<account>/.cgs` | the account's own `.cgs` folder | `<account>:<account>`, no ACL, no group or other bit | the account |
 | `/home/<account>/.cgs/.ukey` | the private place of the UniversalKey: an **empty** directory | `<account>:<account>`, `0700` | the account |
 
 For **every login of the host** (every profile member), `/home/<login>` and `/home/<login>/twin`

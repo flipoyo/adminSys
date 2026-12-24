@@ -117,7 +117,9 @@ the plan.
 | `/home/ht-$TW-$i/*` and `.config` | via sudo | rwX | rX |
 | `/home/ht-$TW-$i/.ssh`, `.gnupg`, `.cgs` | via sudo | none | none |
 
-`/home/ht-$TW-$i/.config` holds the recipes (`.cgs` files) that `tw-connect` interprets. The
+`/home/ht-$TW-$i/.config` holds the recipes (`.cgs` files) that `tw-connect` interprets. `asys`
+does not make it: the account does (ORX, `sudo -u ht-$TW-$i mkdir ~ht-$TW-$i/.config`), since
+as-devx cannot create anything in the home itself. The
 home's own folder is never open to group write; its content is, for as-devx. The ACLs reach
 the first level of the home; `asys twin-ready --deep` walks the whole tree. The shell history
 files of the account (`.bash_history`, `.lesshst`, `.viminfo`) are left without an ACL too. The levels these

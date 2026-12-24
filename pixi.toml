@@ -1,6 +1,6 @@
 [workspace]
 name = "adminsys"
-version = "0.7.0"
+version = "0.7.1"
 license = "Apache-2.0"
 license-file = "LICENSE"
 description = "Administration of Linux-like systems: portable tooling, with the system-dependent part isolated in os/"

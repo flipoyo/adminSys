@@ -161,3 +161,17 @@ def test_empty_mode_is_not_set_nor_checked(host):
     assert d.check(host).present
     (c,) = d.plan(host)
     assert c.kind == "="
+
+
+def test_private_refuses_an_acl_and_an_open_mode():
+    with pytest.raises(ValueError):
+        Directory("/x", mode="0750", private=True)
+    with pytest.raises(ValueError):
+        Directory("/x", mode="", acl=(AclEntry("group", "g", "r-x"),), private=True)
+
+
+def test_private_closes_a_folder_found_open(fake_host):
+    fake_host.fs.put("/x/keep", "")
+    fake_host.fs.path("/x").chmod(0o755)
+    (change,) = Directory("/x", mode="", private=True).plan(fake_host)
+    assert change.command == "setfacl -b /x ; chmod go= /x"

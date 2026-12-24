@@ -27,7 +27,7 @@ def make_dir(host, r):
     """The directory as the applied command leaves it: a real folder, owner recorded."""
     target = host.fs.path(r.path)
     target.mkdir(parents=True, exist_ok=True)
-    target.chmod(int(r.mode or "0755", 8))
+    target.chmod(int(r.mode or ("0700" if r.private else "0755"), 8))
     host.fs._owners[target.as_posix()] = (r.owner, r.group)
 
 
@@ -375,7 +375,9 @@ def test_plan_commands(tmp_path, family):
     assert "install -d -o as-usrx -g as-usrx -m 0700 /home/as-usrx" in (
         by_label["directory /home/as-usrx"].command
     )
-    assert by_label["directory /home/aa/.cgs"].command == "install -d -o aa -g aa /home/aa/.cgs"
+    assert by_label["directory /home/aa/.cgs"].command == (
+        "install -d -o aa -g aa /home/aa/.cgs ; setfacl -b /home/aa/.cgs ; chmod go= /home/aa/.cgs"
+    )
     assert by_label["members of as-devx"].command == (
         "gpasswd -a as-orx as-devx ; gpasswd -a alice as-devx ; gpasswd -a bob as-devx"
     )
